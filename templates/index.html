@@ -292,6 +292,110 @@
       background: #dc2626;
       box-shadow: 0 0 8px rgba(239, 68, 68, 0.4);
     }
+
+    /* Event Cards List */
+    .event-cards-list {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      margin-top: 16px;
+      max-height: 420px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    .event-card {
+      background: rgba(15, 23, 42, 0.6);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: border-color 0.2s;
+    }
+    .event-card:hover {
+      border-color: var(--accent);
+    }
+    .event-card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .event-card-header h4 {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .event-card-fields {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .card-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .card-field.full-width {
+      grid-column: span 2;
+    }
+    .card-field label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+    .card-field input, .card-field textarea {
+      background: rgba(9, 15, 29, 0.7);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      color: var(--text);
+      padding: 8px 10px;
+      font-size: 13px;
+      font-family: inherit;
+      height: auto;
+    }
+    .card-actions {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+      margin-top: 4px;
+    }
+    .btn-sm {
+      padding: 6px 12px;
+      font-size: 12px;
+      border-radius: 8px;
+      margin-top: 0;
+      width: auto;
+    }
+    .btn-secondary {
+      background: rgba(147, 197, 253, 0.15);
+      color: var(--text);
+      border: 1px solid var(--card-border);
+    }
+    .btn-secondary:hover {
+      background: rgba(147, 197, 253, 0.25);
+    }
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.2);
+      color: #f87171;
+      border: 1px solid rgba(239, 68, 68, 0.3);
+    }
+    .btn-danger:hover {
+      background: rgba(239, 68, 68, 0.35);
+    }
+    .btn-success {
+      background: var(--accent-success);
+      color: #fff;
+    }
+    .btn-success:hover {
+      background: var(--accent-success-hover);
+    }
+    .batch-toolbar {
+      display: flex;
+      gap: 10px;
+      margin-top: 16px;
+    }
   </style>
 </head>
 <body>
@@ -304,6 +408,7 @@
     <div class="tabs">
       <button class="tab-btn active" onclick="switchTab('single')">Single Event</button>
       <button class="tab-btn" onclick="switchTab('timetable')">Import Timetable</button>
+      <button class="tab-btn" onclick="switchTab('event-image')">Event Screenshot</button>
     </div>
 
     <!-- Tab 1: Single Event -->
@@ -406,6 +511,35 @@
         </div>
       </div>
     </div>
+
+    <!-- Tab 3: Event Screenshot Upload -->
+    <div id="tab-event-image" class="tab-content">
+      <div class="upload-zone" id="eventUploadZone">
+        <div class="upload-icon">🖼️</div>
+        <p>Click or drag screenshot of schedule / flyer / monthly calendar here</p>
+        <input type="file" id="eventFileInput" accept="image/*" style="display: none;">
+        <img id="eventImagePreview" alt="Event Screenshot preview">
+      </div>
+
+      <button id="parseEventImageBtn" style="margin-top: 16px;">Extract Events from Screenshot</button>
+      <div id="eventImageStatus" class="status"></div>
+
+      <!-- Preview parsed screenshot events -->
+      <div class="preview-section" id="eventImagePreviewSection">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+          <div class="preview-header" style="margin-bottom: 0;">Extracted Events (<span id="eventCountBadge">0</span>)</div>
+        </div>
+
+        <div class="batch-toolbar">
+          <button id="downloadAllICSBtn" class="btn-sm btn-success" style="flex: 1;">Download All (.ics)</button>
+          <button id="copyAllJSONBtn" class="btn-sm btn-secondary" style="flex: 1;">Copy Actions JSON</button>
+        </div>
+
+        <div id="eventCardsContainer" class="event-cards-list">
+          <!-- Dynamically populated event cards -->
+        </div>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -427,9 +561,12 @@
       if (tabId === 'single') {
         document.querySelectorAll('.tab-btn')[0].classList.add('active');
         document.getElementById('tab-single').classList.add('active');
-      } else {
+      } else if (tabId === 'timetable') {
         document.querySelectorAll('.tab-btn')[1].classList.add('active');
         document.getElementById('tab-timetable').classList.add('active');
+      } else if (tabId === 'event-image') {
+        document.querySelectorAll('.tab-btn')[2].classList.add('active');
+        document.getElementById('tab-event-image').classList.add('active');
       }
     }
 
@@ -1144,6 +1281,208 @@
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+    });
+
+    // --- Event Screenshot Parser Logic ---
+    let eventImageBase64 = null;
+    let extractedEvents = [];
+
+    const eventUploadZone = document.getElementById('eventUploadZone');
+    const eventFileInput = document.getElementById('eventFileInput');
+    const eventImagePreview = document.getElementById('eventImagePreview');
+    const parseEventImageBtn = document.getElementById('parseEventImageBtn');
+    const eventImageStatus = document.getElementById('eventImageStatus');
+    const eventImagePreviewSection = document.getElementById('eventImagePreviewSection');
+    const eventCardsContainer = document.getElementById('eventCardsContainer');
+    const eventCountBadge = document.getElementById('eventCountBadge');
+    const downloadAllICSBtn = document.getElementById('downloadAllICSBtn');
+    const copyAllJSONBtn = document.getElementById('copyAllJSONBtn');
+
+    eventUploadZone.addEventListener('click', () => eventFileInput.click());
+    eventUploadZone.addEventListener('dragover', (e) => { e.preventDefault(); eventUploadZone.classList.add('dragover'); });
+    eventUploadZone.addEventListener('dragleave', () => eventUploadZone.classList.remove('dragover'));
+    eventUploadZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      eventUploadZone.classList.remove('dragover');
+      if (e.dataTransfer.files.length) handleEventImage(e.dataTransfer.files[0]);
+    });
+    eventFileInput.addEventListener('change', (e) => {
+      if (e.target.files.length) handleEventImage(e.target.files[0]);
+    });
+
+    function handleEventImage(file) {
+      if (!file.type.startsWith('image/')) {
+        alert('Please upload an image file');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        eventImageBase64 = e.target.result;
+        eventImagePreview.src = eventImageBase64;
+        eventImagePreview.style.display = 'block';
+      };
+      reader.readAsDataURL(file);
+    }
+
+    parseEventImageBtn.addEventListener('click', async () => {
+      if (!eventImageBase64) {
+        eventImageStatus.className = 'status error';
+        eventImageStatus.textContent = 'Please upload a screenshot first.';
+        return;
+      }
+      parseEventImageBtn.disabled = true;
+      parseEventImageBtn.textContent = 'Extracting Events...';
+      eventImageStatus.className = 'status';
+      eventImageStatus.textContent = 'Analyzing image with Gemini Vision...';
+      eventImagePreviewSection.style.display = 'none';
+
+      try {
+        const response = await fetch('/parse-event-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image: eventImageBase64 })
+        });
+        const data = await response.json();
+        parseEventImageBtn.disabled = false;
+        parseEventImageBtn.textContent = 'Extract Events from Screenshot';
+
+        if (response.ok && data.events) {
+          extractedEvents = data.events;
+          eventImageStatus.className = 'status success';
+          eventImageStatus.textContent = `Successfully extracted ${data.count} event(s)!`;
+          renderEventCards(extractedEvents);
+        } else {
+          eventImageStatus.className = 'status error';
+          eventImageStatus.textContent = data.error || 'Failed to extract events from image.';
+        }
+      } catch (err) {
+        parseEventImageBtn.disabled = false;
+        parseEventImageBtn.textContent = 'Extract Events from Screenshot';
+        eventImageStatus.className = 'status error';
+        eventImageStatus.textContent = 'Network or server error: ' + err.message;
+      }
+    });
+
+    function renderEventCards(events) {
+      eventCardsContainer.innerHTML = '';
+      eventCountBadge.textContent = events.length;
+      if (!events.length) {
+        eventImagePreviewSection.style.display = 'none';
+        return;
+      }
+      eventImagePreviewSection.style.display = 'block';
+
+      events.forEach((evt, idx) => {
+        const card = document.createElement('div');
+        card.className = 'event-card';
+        card.innerHTML = `
+          <div class="event-card-header">
+            <h4>Event #${idx + 1}</h4>
+            <button class="btn-sm btn-danger" onclick="deleteEventCard(${idx})">Delete</button>
+          </div>
+          <div class="event-card-fields">
+            <div class="card-field full-width">
+              <label>Event Title</label>
+              <input type="text" value="${escapeHtml(evt.title || '')}" onchange="updateEventCard(${idx}, 'title', this.value)">
+            </div>
+            <div class="card-field">
+              <label>Start (ISO / Date)</label>
+              <input type="text" value="${escapeHtml(evt.start || '')}" onchange="updateEventCard(${idx}, 'start', this.value)">
+            </div>
+            <div class="card-field">
+              <label>End (ISO / Date)</label>
+              <input type="text" value="${escapeHtml(evt.end || '')}" onchange="updateEventCard(${idx}, 'end', this.value)">
+            </div>
+            <div class="card-field full-width">
+              <label>Location</label>
+              <input type="text" value="${escapeHtml(evt.location || '')}" onchange="updateEventCard(${idx}, 'location', this.value)">
+            </div>
+            <div class="card-field full-width">
+              <label>Notes</label>
+              <input type="text" value="${escapeHtml(evt.notes || '')}" onchange="updateEventCard(${idx}, 'notes', this.value)">
+            </div>
+          </div>
+          <div class="card-actions">
+            <button class="btn-sm btn-secondary" onclick="copyCardJSON(${idx})">Copy JSON</button>
+            <button class="btn-sm btn-success" onclick="downloadSingleICS(${idx})">Download .ics</button>
+          </div>
+        `;
+        eventCardsContainer.appendChild(card);
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function updateEventCard(index, field, value) {
+      if (extractedEvents[index]) {
+        extractedEvents[index][field] = value;
+      }
+    }
+
+    function deleteEventCard(index) {
+      extractedEvents.splice(index, 1);
+      renderEventCards(extractedEvents);
+    }
+
+    function copyCardJSON(index) {
+      const evt = extractedEvents[index];
+      const actionJSON = JSON.stringify({ action: 'create_event', args: evt }, null, 2);
+      navigator.clipboard.writeText(actionJSON);
+      alert('Event action JSON copied to clipboard!');
+    }
+
+    function buildICSText(events) {
+      let ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Calendar Agent//EN\r\nCALSCALE:GREGORIAN\r\n";
+      events.forEach(evt => {
+        ics += "BEGIN:VEVENT\r\n";
+        ics += `SUMMARY:${evt.title || 'Event'}\r\n`;
+        if (evt.start) {
+          const dtStart = evt.start.replace(/[-:]/g, '').split('.')[0];
+          ics += `DTSTART:${dtStart}\r\n`;
+        }
+        if (evt.end) {
+          const dtEnd = evt.end.replace(/[-:]/g, '').split('.')[0];
+          ics += `DTEND:${dtEnd}\r\n`;
+        }
+        if (evt.location) ics += `LOCATION:${evt.location}\r\n`;
+        if (evt.notes) ics += `DESCRIPTION:${evt.notes}\r\n`;
+        ics += "END:VEVENT\r\n";
+      });
+      ics += "END:VCALENDAR";
+      return ics;
+    }
+
+    function downloadSingleICS(index) {
+      const text = buildICSText([extractedEvents[index]]);
+      const blob = new Blob([text], { type: 'text/calendar;charset=utf-8;' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `${(extractedEvents[index].title || 'event').replace(/[^a-z0-9]/gi, '_')}.ics`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+
+    downloadAllICSBtn.addEventListener('click', () => {
+      if (!extractedEvents.length) return;
+      const text = buildICSText(extractedEvents);
+      const blob = new Blob([text], { type: 'text/calendar;charset=utf-8;' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `extracted_events.ics`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    });
+
+    copyAllJSONBtn.addEventListener('click', () => {
+      if (!extractedEvents.length) return;
+      const actions = extractedEvents.map(evt => ({ action: 'create_event', args: evt }));
+      const jsonStr = JSON.stringify({ action: 'batch_create_events', events: extractedEvents, actions: actions }, null, 2);
+      navigator.clipboard.writeText(jsonStr);
+      alert('All event actions JSON copied to clipboard!');
     });
 
     // Snowfall Animation
