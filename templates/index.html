@@ -1155,7 +1155,10 @@
           const eventDate = new Date(baseMonday);
           eventDate.setDate(baseMonday.getDate() + (weekOffset * 7) + dayOffset);
 
-          const dateStr = eventDate.toISOString().split('T')[0];
+          const year = eventDate.getFullYear();
+          const month = String(eventDate.getMonth() + 1).padStart(2, '0');
+          const day = String(eventDate.getDate()).padStart(2, '0');
+          const dateStr = `${year}-${month}-${day}`;
           
           // Build ISO timezone string for SGT (+08:00)
           const startStr = `${dateStr}T${slot.start_time}:00+08:00`;
