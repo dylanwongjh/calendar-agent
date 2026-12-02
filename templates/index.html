@@ -396,6 +396,30 @@
       gap: 10px;
       margin-top: 16px;
     }
+    .clarification-banner {
+      display: none;
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: rgba(251, 191, 36, 0.12);
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      color: #fde68a;
+      font-size: 13px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .clarification-banner.visible {
+      display: flex;
+    }
+    .clarification-banner button {
+      margin-top: 0;
+      width: auto;
+      padding: 6px 10px;
+      font-size: 12px;
+      border-radius: 8px;
+      flex-shrink: 0;
+    }
   </style>
 </head>
 <body>
@@ -414,6 +438,10 @@
     <!-- Tab 1: Single Event -->
     <div id="tab-single" class="tab-content active">
       <textarea id="eventInput" placeholder="e.g. Basketball Practice 830-1030pm 7th July (or ask to remove/cancel an event)" required></textarea>
+      <div id="clarificationBanner" class="clarification-banner">
+        <span id="clarificationText"></span>
+        <button type="button" id="resetClarificationBtn" class="btn-secondary">Start Over</button>
+      </div>
       <button id="submitBtn">Submit Command</button>
       <div id="statusMsg" class="status"></div>
 
@@ -570,9 +598,43 @@
       }
     }
 
-    // Helper functions for date & ICS formatting
+    // Helper functions for HTML escaping, dates & RFC 5545 ICS formatting
+    function escapeHtml(str) {
+      return String(str ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function escapeICSText(str) {
+      return String(str ?? '')
+        .replace(/\\/g, '\\\\')
+        .replace(/\r\n|\r|\n/g, '\\n')
+        .replace(/;/g, '\\;')
+        .replace(/,/g, '\\,');
+    }
+
+    function isDateOnly(str) {
+      return typeof str === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(str.trim());
+    }
+
+    function parseLocalDate(val) {
+      if (val instanceof Date) {
+        return new Date(val.getFullYear(), val.getMonth(), val.getDate());
+      }
+      const m = String(val || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (m) {
+        return new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
+      }
+      return new Date(val);
+    }
+
     function formatDateToICS(dateObj) {
       return dateObj.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+    }
+
+    function formatDateToICSAllDay(dateObj) {
+      const year = dateObj.getFullYear();
+      const month = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const day = String(dateObj.getDate()).padStart(2, '0');
+      return `${year}${month}${day}`;
     }
 
     // Stored events logic
@@ -596,20 +658,25 @@
       }
       events.forEach(evt => {
         const tr = document.createElement('tr');
-        const dateObj = new Date(evt.start);
-        const formattedDate = isNaN(dateObj.getTime()) ? evt.start : dateObj.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+        const dateObj = isDateOnly(evt.start) ? parseLocalDate(evt.start) : new Date(evt.start);
+        const formattedDate = isNaN(dateObj.getTime())
+          ? evt.start
+          : (isDateOnly(evt.start)
+              ? dateObj.toLocaleDateString([], { dateStyle: 'medium' })
+              : dateObj.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }));
         const gCalUrl = generateGoogleCalendarUrl(evt);
         tr.innerHTML = `
-          <td><strong>${evt.title}</strong><br><span style="font-size: 11px; color: var(--text-muted);">${evt.notes || ''}</span></td>
-          <td>${formattedDate}</td>
-          <td>${evt.location || 'N/A'}</td>
+          <td><strong>${escapeHtml(evt.title)}</strong><br><span style="font-size: 11px; color: var(--text-muted);">${escapeHtml(evt.notes || '')}</span></td>
+          <td>${escapeHtml(formattedDate)}</td>
+          <td>${escapeHtml(evt.location || 'N/A')}</td>
           <td>
             <div style="display: flex; flex-direction: column; gap: 6px; align-items: stretch;">
-              <a href="${gCalUrl}" target="_blank" class="tab-btn" style="text-align: center; background: var(--accent-success); color: #fff; padding: 6px 12px; font-size: 11px; border-radius: 8px; text-decoration: none; display: inline-block; margin-top: 0; box-shadow: 0 0 8px rgba(13, 148, 136, 0.2);">Add to Google</a>
-              <button class="delete-btn" onclick="deleteEventById('${evt.uid}')" style="margin-top: 0; width: 100%;">Delete</button>
+              <a href="${escapeHtml(gCalUrl)}" target="_blank" rel="noopener noreferrer" class="tab-btn" style="text-align: center; background: var(--accent-success); color: #fff; padding: 6px 12px; font-size: 11px; border-radius: 8px; text-decoration: none; display: inline-block; margin-top: 0; box-shadow: 0 0 8px rgba(13, 148, 136, 0.2);">Add to Google</a>
+              <button class="delete-btn" data-uid="${escapeHtml(evt.uid)}" style="margin-top: 0; width: 100%;">Delete</button>
             </div>
           </td>
         `;
+        tr.querySelector('.delete-btn').addEventListener('click', () => deleteEventById(evt.uid));
         tbody.appendChild(tr);
       });
     }
@@ -625,7 +692,7 @@
       const blob = new Blob([cancelContent], { type: 'text/calendar;charset=utf-8' });
       const link = document.createElement('a');
       link.href = URL.createObjectURL(blob);
-      link.download = `cancel_${matchedEvent.title.replace(/\s+/g, '_') || 'event'}.ics`;
+      link.download = `cancel_${(matchedEvent.title || 'event').replace(/[^a-z0-9]/gi, '_')}.ics`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -641,19 +708,15 @@
 
     function generateCancelICS(event) {
       const created = formatDateToICS(new Date());
-      const uid = event.uid;
-      const isDateOnly = (str) => /^\d{4}-\d{2}-\d{2}$/.test(str);
-      const isAllDay = event.all_day || (isDateOnly(event.start) && isDateOnly(event.end));
+      const uid = event.uid || `${Date.now()}@calendaragent`;
+      const isAllDay = Boolean(event.all_day || event.allDay || (isDateOnly(event.start) && (!event.end || isDateOnly(event.end))));
 
       if (isAllDay) {
-        const parseDate = (str) => {
-          const m = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
-          if (m) return new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
-          return new Date(str);
-        };
-        const startDate = parseDate(event.start);
-        const endDate = parseDate(event.end);
-        endDate.setDate(endDate.getDate() + 1);
+        const startDate = parseLocalDate(event.start);
+        const endDate = event.end ? parseLocalDate(event.end) : new Date(startDate);
+        if (!event.exclusiveEnd) {
+          endDate.setDate(endDate.getDate() + 1);
+        }
 
         const start = formatDateToICSAllDay(startDate);
         const end = formatDateToICSAllDay(endDate);
@@ -666,18 +729,20 @@
           'BEGIN:VEVENT',
           `UID:${uid}`,
           `DTSTAMP:${created}`,
-          `SEQUENCE:1`,
-          `STATUS:CANCELLED`,
+          'SEQUENCE:1',
+          'STATUS:CANCELLED',
           `DTSTART;VALUE=DATE:${start}`,
           `DTEND;VALUE=DATE:${end}`,
-          `SUMMARY:${event.title}`,
+          `SUMMARY:${escapeICSText(event.title || 'Event')}`,
           'END:VEVENT',
           'END:VCALENDAR'
         ].join('\r\n');
       }
 
-      const start = formatDateToICS(new Date(event.start));
-      const end = formatDateToICS(new Date(event.end));
+      const startDate = new Date(event.start);
+      const endDate = event.end ? new Date(event.end) : new Date(startDate.getTime() + 60 * 60 * 1000);
+      const start = formatDateToICS(startDate);
+      const end = formatDateToICS(isNaN(endDate.getTime()) ? new Date(startDate.getTime() + 60 * 60 * 1000) : endDate);
 
       return [
         'BEGIN:VCALENDAR',
@@ -687,117 +752,110 @@
         'BEGIN:VEVENT',
         `UID:${uid}`,
         `DTSTAMP:${created}`,
-        `SEQUENCE:1`,
-        `STATUS:CANCELLED`,
+        'SEQUENCE:1',
+        'STATUS:CANCELLED',
         `DTSTART:${start}`,
         `DTEND:${end}`,
-        `SUMMARY:${event.title}`,
+        `SUMMARY:${escapeICSText(event.title || 'Event')}`,
         'END:VEVENT',
         'END:VCALENDAR'
       ].join('\r\n');
     }
 
-    function generateICS(event) {
+    function buildVEventLines(event, uidSuffix = '') {
       const created = formatDateToICS(new Date());
+      const isAllDay = Boolean(event.all_day || event.allDay || (isDateOnly(event.start) && (!event.end || isDateOnly(event.end))));
+      const uid = event.uid || `${Date.now()}${uidSuffix !== '' ? '-' + uidSuffix : ''}@calendaragent`;
 
-      const isDateOnly = (str) => /^\d{4}-\d{2}-\d{2}$/.test(str);
-      const isAllDay = event.all_day || (isDateOnly(event.start) && isDateOnly(event.end));
-      const uid = event.uid || `${Date.now()}@calendaragent`;
-
-      const alarmLines = (event.alert_minutes !== null && event.alert_minutes !== undefined) ? [
+      const hasAlert = event.alert_minutes !== null && event.alert_minutes !== undefined && event.alert_minutes !== '' && !isNaN(Number(event.alert_minutes));
+      const alarmLines = hasAlert ? [
         'BEGIN:VALARM',
-        `TRIGGER:-PT${event.alert_minutes}M`,
+        `TRIGGER:-PT${Math.max(0, Math.round(Number(event.alert_minutes)))}M`,
         'ACTION:DISPLAY',
         'DESCRIPTION:Reminder',
         'END:VALARM'
       ] : [];
 
+      const lines = [
+        'BEGIN:VEVENT',
+        `UID:${uid}`,
+        `DTSTAMP:${created}`
+      ];
+
       if (isAllDay) {
-        const parseDate = (str) => {
-          const m = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
-          if (m) {
-            return new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
-          }
-          return new Date(str);
-        };
-        const startDate = parseDate(event.start);
-        const endDate = parseDate(event.end);
-        
-        // iCalendar DTEND is exclusive for all-day events, so add 1 day to endDate
-        endDate.setDate(endDate.getDate() + 1);
-
-        const start = formatDateToICSAllDay(startDate);
-        const end = formatDateToICSAllDay(endDate);
-
-        return [
-          'BEGIN:VCALENDAR',
-          'VERSION:2.0',
-          'PRODID:-//Calendar Agent//EN',
-          'BEGIN:VEVENT',
-          `UID:${uid}`,
-          `DTSTAMP:${created}`,
-          `DTSTART;VALUE=DATE:${start}`,
-          `DTEND;VALUE=DATE:${end}`,
-          `SUMMARY:${event.title}`,
-          `DESCRIPTION:${event.notes || ''}`,
-          `LOCATION:${event.location || ''}`,
-          ...alarmLines,
-          'END:VEVENT',
-          'END:VCALENDAR'
-        ].join('\r\n');
+        const startDate = parseLocalDate(event.start);
+        const endDate = event.end ? parseLocalDate(event.end) : new Date(startDate);
+        if (!event.exclusiveEnd) {
+          // iCalendar DTEND is exclusive for all-day events, so add 1 day to inclusive endDate
+          endDate.setDate(endDate.getDate() + 1);
+        }
+        lines.push(
+          `DTSTART;VALUE=DATE:${formatDateToICSAllDay(startDate)}`,
+          `DTEND;VALUE=DATE:${formatDateToICSAllDay(endDate)}`
+        );
+      } else {
+        const startDate = event.start instanceof Date ? event.start : new Date(event.start);
+        let endDate = event.end ? (event.end instanceof Date ? event.end : new Date(event.end)) : new Date(startDate.getTime() + 60 * 60 * 1000);
+        if (isNaN(endDate.getTime())) {
+          endDate = new Date(startDate.getTime() + 60 * 60 * 1000);
+        }
+        lines.push(
+          `DTSTART:${formatDateToICS(startDate)}`,
+          `DTEND:${formatDateToICS(endDate)}`
+        );
       }
 
-      const start = formatDateToICS(new Date(event.start));
-      const end = formatDateToICS(new Date(event.end));
+      lines.push(`SUMMARY:${escapeICSText(event.title || 'Event')}`);
+      if (event.notes) lines.push(`DESCRIPTION:${escapeICSText(event.notes)}`);
+      if (event.location) lines.push(`LOCATION:${escapeICSText(event.location)}`);
+      lines.push(...alarmLines, 'END:VEVENT');
+      return lines;
+    }
 
-      return [
+    function buildICSText(events) {
+      const icsLines = [
         'BEGIN:VCALENDAR',
         'VERSION:2.0',
         'PRODID:-//Calendar Agent//EN',
-        'BEGIN:VEVENT',
-        `UID:${uid}`,
-        `DTSTAMP:${created}`,
-        `DTSTART:${start}`,
-        `DTEND:${end}`,
-        `SUMMARY:${event.title}`,
-        `DESCRIPTION:${event.notes || ''}`,
-        `LOCATION:${event.location || ''}`,
-        ...alarmLines,
-        'END:VEVENT',
-        'END:VCALENDAR'
-      ].join('\r\n');
+        'CALSCALE:GREGORIAN'
+      ];
+      events.forEach((evt, idx) => {
+        icsLines.push(...buildVEventLines(evt, idx));
+      });
+      icsLines.push('END:VCALENDAR');
+      return icsLines.join('\r\n');
+    }
+
+    function generateICS(event) {
+      return buildICSText([event]);
     }
 
     function generateGoogleCalendarUrl(event) {
-      const isDateOnly = (str) => /^\d{4}-\d{2}-\d{2}$/.test(str);
-      const isAllDay = event.all_day || (isDateOnly(event.start) && isDateOnly(event.end));
+      const isAllDay = Boolean(event.all_day || event.allDay || (isDateOnly(event.start) && (!event.end || isDateOnly(event.end))));
       
       let datesParam = '';
       if (isAllDay) {
-        const parseDate = (str) => {
-          const m = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
-          if (m) return new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
-          return new Date(str);
-        };
-        const startDate = parseDate(event.start);
-        const endDate = parseDate(event.end);
-        endDate.setDate(endDate.getDate() + 1);
+        const startDate = parseLocalDate(event.start);
+        const endDate = event.end ? parseLocalDate(event.end) : new Date(startDate);
+        if (!event.exclusiveEnd) {
+          endDate.setDate(endDate.getDate() + 1);
+        }
 
         const start = formatDateToICSAllDay(startDate);
         const end = formatDateToICSAllDay(endDate);
         datesParam = `${start}/${end}`;
       } else {
-        const formatToUTCString = (dateObj) => {
-          return dateObj.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
-        };
-        const start = formatToUTCString(new Date(event.start));
-        const end = formatToUTCString(new Date(event.end));
-        datesParam = `${start}/${end}`;
+        const startDate = new Date(event.start);
+        let endDate = event.end ? new Date(event.end) : new Date(startDate.getTime() + 60 * 60 * 1000);
+        if (isNaN(endDate.getTime())) {
+          endDate = new Date(startDate.getTime() + 60 * 60 * 1000);
+        }
+        datesParam = `${formatDateToICS(startDate)}/${formatDateToICS(endDate)}`;
       }
 
       const baseUrl = 'https://calendar.google.com/calendar/render?action=TEMPLATE';
       const params = [
-        `text=${encodeURIComponent(event.title)}`,
+        `text=${encodeURIComponent(event.title || 'Event')}`,
         `dates=${datesParam}`,
         `details=${encodeURIComponent(event.notes || '')}`,
         `location=${encodeURIComponent(event.location || '')}`
@@ -812,6 +870,26 @@
     const eventInput = document.getElementById('eventInput');
     const submitBtn = document.getElementById('submitBtn');
     const statusMsg = document.getElementById('statusMsg');
+    const clarificationBanner = document.getElementById('clarificationBanner');
+    const clarificationText = document.getElementById('clarificationText');
+    const resetClarificationBtn = document.getElementById('resetClarificationBtn');
+    const defaultEventPlaceholder = eventInput.placeholder;
+
+    let conversationHistory = [];
+
+    function resetClarification() {
+      conversationHistory = [];
+      clarificationBanner.classList.remove('visible');
+      clarificationText.textContent = '';
+      eventInput.placeholder = defaultEventPlaceholder;
+    }
+
+    resetClarificationBtn.addEventListener('click', () => {
+      resetClarification();
+      statusMsg.className = 'status';
+      statusMsg.textContent = '';
+      eventInput.focus();
+    });
 
     submitBtn.addEventListener('click', async () => {
       const text = eventInput.value.trim();
@@ -825,7 +903,7 @@
         const response = await fetch('/parse-event', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text })
+          body: JSON.stringify({ text, history: conversationHistory })
         });
 
         const data = await response.json();
@@ -841,8 +919,18 @@
           const args = act.args || {};
 
           if (args.needs_clarification) {
+            const question = args.clarification_question || 'Could you please clarify the event details?';
+            conversationHistory.push(
+              { role: 'user', content: text },
+              { role: 'assistant', content: question }
+            );
+            clarificationText.textContent = `Clarification needed: ${question}`;
+            clarificationBanner.classList.add('visible');
+            eventInput.value = '';
+            eventInput.placeholder = 'Reply to the clarification question above...';
+            eventInput.focus();
             statusMsg.className = 'status error';
-            statusMsg.textContent = `Clarification: ${args.clarification_question}`;
+            statusMsg.textContent = `Clarification: ${question}`;
             submitBtn.disabled = false;
             return;
           }
@@ -864,7 +952,7 @@
             const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
             const link = document.createElement('a');
             link.href = URL.createObjectURL(blob);
-            link.download = `${args.title.replace(/\s+/g, '_') || 'event'}.ics`;
+            link.download = `${(args.title || 'event').replace(/[^a-z0-9]/gi, '_')}.ics`;
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
@@ -875,36 +963,37 @@
             saveStoredEvents(currentEvents);
 
             const gCalUrl = generateGoogleCalendarUrl(newEvent);
-            successHTML += `📅 **Event Created:** "${args.title}"!<br>` +
+            successHTML += `📅 <strong>Event Created:</strong> "${escapeHtml(args.title)}"!<br>` +
               `- <span style="color: var(--text-muted);">Apple Calendar:</span> Tap the downloaded .ics file.<br>` +
-              `- <span style="color: var(--text-muted);">Google Calendar:</span> <a href="${gCalUrl}" target="_blank" style="color: var(--accent); text-decoration: underline; font-weight: 600;">Add to Google Calendar</a><br><br>`;
+              `- <span style="color: var(--text-muted);">Google Calendar:</span> <a href="${escapeHtml(gCalUrl)}" target="_blank" rel="noopener noreferrer" style="color: var(--accent); text-decoration: underline; font-weight: 600;">Add to Google Calendar</a><br><br>`;
           } else if (action === 'create_alarm') {
-            successHTML += `⏰ **Alarm Queued:** set for <strong>${args.time}</strong> (Label: "${args.label}"). This will sync to your phone's Clock automatically when you close the app.<br><br>`;
+            successHTML += `⏰ <strong>Alarm Queued:</strong> set for <strong>${escapeHtml(args.time)}</strong> (Label: "${escapeHtml(args.label)}"). This will sync to your phone's Clock automatically when you close the app.<br><br>`;
           } else if (action === 'delete_event') {
-            const titleToCancel = args.title.toLowerCase();
+            const titleToCancel = (args.title || '').toLowerCase();
             const currentEvents = getStoredEvents();
-            const matches = currentEvents.filter(e => e.title.toLowerCase().includes(titleToCancel));
+            const matches = currentEvents.filter(e => (e.title || '').toLowerCase().includes(titleToCancel));
 
             if (matches.length === 0) {
               throw new Error(`Could not find any event matching "${args.title}" in your list.`);
             } else if (matches.length > 1) {
               if (args.date) {
-                const matchedDate = matches.filter(e => e.start.includes(args.date));
+                const matchedDate = matches.filter(e => (e.start || '').includes(args.date));
                 if (matchedDate.length === 1) {
                   deleteEventById(matchedDate[0].uid);
-                  successHTML += `🗑️ **Event Deleted:** "${matchedDate[0].title}".<br><br>`;
+                  successHTML += `🗑️ <strong>Event Deleted:</strong> "${escapeHtml(matchedDate[0].title)}".<br><br>`;
                   continue;
                 }
               }
               throw new Error(`Multiple events matched "${args.title}". Please be more specific or delete manually below.`);
             } else {
               deleteEventById(matches[0].uid);
-              successHTML += `🗑️ **Event Deleted:** "${matches[0].title}".<br><br>`;
+              successHTML += `🗑️ <strong>Event Deleted:</strong> "${escapeHtml(matches[0].title)}".<br><br>`;
             }
           }
         }
 
         if (successHTML) {
+          resetClarification();
           statusMsg.className = 'status success';
           statusMsg.innerHTML = successHTML;
           eventInput.value = '';
@@ -1005,12 +1094,12 @@
         parsedSlots.forEach(slot => {
           const tr = document.createElement('tr');
           tr.innerHTML = `
-            <td><strong>${slot.course_code}</strong><br><span style="font-size: 11px; color: var(--text-muted);">${slot.course_name || ''}</span></td>
-            <td>${slot.class_type}</td>
-            <td>${slot.day_of_week}</td>
-            <td>${slot.start_time} - ${slot.end_time}</td>
-            <td>${slot.weeks}</td>
-            <td>${slot.location}</td>
+            <td><strong>${escapeHtml(slot.course_code)}</strong><br><span style="font-size: 11px; color: var(--text-muted);">${escapeHtml(slot.course_name || '')}</span></td>
+            <td>${escapeHtml(slot.class_type)}</td>
+            <td>${escapeHtml(slot.day_of_week)}</td>
+            <td>${escapeHtml(slot.start_time)} - ${escapeHtml(slot.end_time)}</td>
+            <td>${escapeHtml(slot.weeks)}</td>
+            <td>${escapeHtml(slot.location)}</td>
           `;
           previewBody.appendChild(tr);
         });
@@ -1027,14 +1116,14 @@
             const tr = document.createElement('tr');
             if (exam.has_exam) {
               tr.innerHTML = `
-                <td><strong>${exam.course_code}</strong><br><span style="font-size: 11px; color: var(--text-muted);">${exam.course_name || ''}</span></td>
-                <td>${exam.date}</td>
-                <td>${exam.time}</td>
-                <td>${exam.duration_hours ? exam.duration_hours + ' hrs' : ''}</td>
+                <td><strong>${escapeHtml(exam.course_code)}</strong><br><span style="font-size: 11px; color: var(--text-muted);">${escapeHtml(exam.course_name || '')}</span></td>
+                <td>${escapeHtml(exam.date)}</td>
+                <td>${escapeHtml(exam.time)}</td>
+                <td>${exam.duration_hours ? escapeHtml(exam.duration_hours) + ' hrs' : ''}</td>
               `;
             } else {
               tr.innerHTML = `
-                <td><strong>${exam.course_code}</strong><br><span style="font-size: 11px; color: var(--text-muted);">${exam.course_name || ''}</span></td>
+                <td><strong>${escapeHtml(exam.course_code)}</strong><br><span style="font-size: 11px; color: var(--text-muted);">${escapeHtml(exam.course_name || '')}</span></td>
                 <td colspan="3" style="color: var(--text-muted); font-style: italic;">No Exam</td>
               `;
             }
@@ -1088,34 +1177,41 @@
 
     const DAY_OFFSETS = { 'MON': 0, 'TUE': 1, 'WED': 2, 'THU': 3, 'FRI': 4, 'SAT': 5, 'SUN': 6 };
 
-    function formatDateToICSAllDay(dateObj) {
-      const year = dateObj.getFullYear();
-      const month = String(dateObj.getMonth() + 1).padStart(2, '0');
-      const day = String(dateObj.getDate()).padStart(2, '0');
-      return `${year}${month}${day}`;
-    }
-
     function parseExamDateTime(dateStr, timeStr) {
       if (!dateStr || !timeStr) return null;
       const months = {
         jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
         jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11
       };
-      const parts = dateStr.split('-');
-      if (parts.length !== 3) return null;
-      const day = parseInt(parts[0], 10);
-      const monthName = parts[1].toLowerCase().substring(0, 3);
-      const month = months[monthName];
-      const year = parseInt(parts[2], 10);
 
-      const timeParts = timeStr.match(/^(\d+):(\d+)\s*(AM|PM)$/i);
+      let day, month, year;
+      const isoMatch = String(dateStr).trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (isoMatch) {
+        year = parseInt(isoMatch[1], 10);
+        month = parseInt(isoMatch[2], 10) - 1;
+        day = parseInt(isoMatch[3], 10);
+      } else {
+        const parts = String(dateStr).trim().split('-');
+        if (parts.length !== 3) return null;
+        day = parseInt(parts[0], 10);
+        const monthName = parts[1].toLowerCase().substring(0, 3);
+        month = months[monthName];
+        year = parseInt(parts[2], 10);
+      }
+      if (isNaN(day) || month === undefined || month < 0 || month > 11 || isNaN(year)) return null;
+
+      const timeParts = String(timeStr).trim().match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
       if (!timeParts) return null;
       let hours = parseInt(timeParts[1], 10);
       const minutes = parseInt(timeParts[2], 10);
-      const ampm = timeParts[3].toUpperCase();
+      const ampm = timeParts[3] ? timeParts[3].toUpperCase() : null;
 
-      if (ampm === 'PM' && hours < 12) hours += 12;
-      if (ampm === 'AM' && hours === 12) hours = 0;
+      if (ampm) {
+        if (hours < 1 || hours > 12) return null;
+        if (ampm === 'PM' && hours < 12) hours += 12;
+        if (ampm === 'AM' && hours === 12) hours = 0;
+      }
+      if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
 
       const monthStr = String(month + 1).padStart(2, '0');
       const dayStr = String(day).padStart(2, '0');
@@ -1187,6 +1283,7 @@
         events.push({
           title: 'Recess Week',
           allDay: true,
+          exclusiveEnd: true,
           start: recessStart,
           end: recessEnd,
           notes: 'Mid-semester Recess Week'
@@ -1203,6 +1300,7 @@
       events.push({
         title: 'Reading Week',
         allDay: true,
+        exclusiveEnd: true,
         start: readingWeekStart,
         end: readingWeekEnd,
         notes: 'Pre-examination Reading Week'
@@ -1214,9 +1312,9 @@
           const startStr = parseExamDateTime(exam.date, exam.time);
           if (startStr) {
             const startDate = new Date(startStr);
-            const duration = exam.duration_hours || 2;
+            const duration = Number(exam.duration_hours) || 2;
             const endDate = new Date(startDate.getTime() + duration * 60 * 60 * 1000);
-            const endStr = endDate.toISOString().replace(/Z$/, '+08:00');
+            const endStr = endDate.toISOString();
 
             events.push({
               title: `${exam.course_code} Exam`,
@@ -1235,47 +1333,7 @@
       }
 
       // Generate single multi-event ICS file
-      const icsLines = [
-        'BEGIN:VCALENDAR',
-        'VERSION:2.0',
-        'PRODID:-//Calendar Agent//EN'
-      ];
-      
-      const created = formatDateToICS(new Date());
-
-      events.forEach((evt, idx) => {
-        if (evt.allDay) {
-          const start = formatDateToICSAllDay(evt.start);
-          const end = formatDateToICSAllDay(evt.end);
-          icsLines.push(
-            'BEGIN:VEVENT',
-            `UID:${Date.now()}-${idx}@calendaragent`,
-            `DTSTAMP:${created}`,
-            `DTSTART;VALUE=DATE:${start}`,
-            `DTEND;VALUE=DATE:${end}`,
-            `SUMMARY:${evt.title}`,
-            `DESCRIPTION:${evt.notes || ''}`,
-            'END:VEVENT'
-          );
-        } else {
-          const start = formatDateToICS(new Date(evt.start));
-          const end = formatDateToICS(new Date(evt.end));
-          icsLines.push(
-            'BEGIN:VEVENT',
-            `UID:${Date.now()}-${idx}@calendaragent`,
-            `DTSTAMP:${created}`,
-            `DTSTART:${start}`,
-            `DTEND:${end}`,
-            `SUMMARY:${evt.title}`,
-            `DESCRIPTION:${evt.notes || ''}`,
-            `LOCATION:${evt.location || ''}`,
-            'END:VEVENT'
-          );
-        }
-      });
-
-      icsLines.push('END:VCALENDAR');
-      const finalIcs = icsLines.join('\r\n');
+      const finalIcs = buildICSText(events);
 
       const blob = new Blob([finalIcs], { type: 'text/calendar;charset=utf-8' });
       const link = document.createElement('a');
@@ -1414,10 +1472,6 @@
       });
     }
 
-    function escapeHtml(str) {
-      return String(str).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    }
-
     function updateEventCard(index, field, value) {
       if (extractedEvents[index]) {
         extractedEvents[index][field] = value;
@@ -1434,27 +1488,6 @@
       const actionJSON = JSON.stringify({ action: 'create_event', args: evt }, null, 2);
       navigator.clipboard.writeText(actionJSON);
       alert('Event action JSON copied to clipboard!');
-    }
-
-    function buildICSText(events) {
-      let ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Calendar Agent//EN\r\nCALSCALE:GREGORIAN\r\n";
-      events.forEach(evt => {
-        ics += "BEGIN:VEVENT\r\n";
-        ics += `SUMMARY:${evt.title || 'Event'}\r\n`;
-        if (evt.start) {
-          const dtStart = evt.start.replace(/[-:]/g, '').split('.')[0];
-          ics += `DTSTART:${dtStart}\r\n`;
-        }
-        if (evt.end) {
-          const dtEnd = evt.end.replace(/[-:]/g, '').split('.')[0];
-          ics += `DTEND:${dtEnd}\r\n`;
-        }
-        if (evt.location) ics += `LOCATION:${evt.location}\r\n`;
-        if (evt.notes) ics += `DESCRIPTION:${evt.notes}\r\n`;
-        ics += "END:VEVENT\r\n";
-      });
-      ics += "END:VCALENDAR";
-      return ics;
     }
 
     function downloadSingleICS(index) {

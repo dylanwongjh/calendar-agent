@@ -16,7 +16,7 @@ def index():
 
 client = OpenAI(
     base_url="https://openrouter.ai/api/v1",
-    api_key=os.environ["OPENROUTER_API_KEY"],
+    api_key=os.environ.get("OPENROUTER_API_KEY", ""),
 )
 
 MODEL = "google/gemini-2.5-flash"
@@ -31,8 +31,9 @@ CREATE_EVENT_TOOL = {
             "type": "object",
             "properties": {
                 "title": {"type": "string"},
-                "start": {"type": "string", "description": "ISO 8601 datetime with timezone offset"},
-                "end": {"type": "string", "description": "ISO 8601 datetime with timezone offset"},
+                "start": {"type": "string", "description": "ISO 8601 datetime with timezone offset, or YYYY-MM-DD for all-day events"},
+                "end": {"type": "string", "description": "ISO 8601 datetime with timezone offset, or YYYY-MM-DD for all-day events"},
+                "all_day": {"type": "boolean", "description": "Set to true for all-day or multi-day events with no specific times"},
                 "location": {"type": "string"},
                 "notes": {"type": "string"},
                 "alert_minutes": {"type": "integer", "description": "Minutes before start time to set an alert/reminder (optional)"},
@@ -218,49 +219,69 @@ def parse_event():
     if not text:
         return jsonify({"error": "No text provided"}), 400
 
-    now = datetime.now(SGT)
-
-    response = client.chat.completions.create(
-        model=MODEL,
-        messages=[
-            {"role": "system", "content": build_system_prompt(now)},
-            {"role": "user", "content": text}
-        ],
-        tools=[CREATE_EVENT_TOOL, DELETE_EVENT_TOOL, CREATE_ALARM_TOOL],
-        tool_choice="auto",
-        max_tokens=500,
-    )
-
-    message = response.choices[0].message
-    if message.tool_calls:
-        actions = []
-        for tool_call in message.tool_calls:
-            func_name = tool_call.function.name
-            args = json.loads(tool_call.function.arguments)
-            
-            if func_name == "create_alarm":
-                # Append to persistent alarms queue
-                alarms = get_pending_alarms()
-                alarms.append({
-                    "time": args.get("time"),
-                    "label": args.get("label"),
-                    "created_at": datetime.now(SGT).isoformat()
+    raw_history = data.get("history")
+    sanitized_history = []
+    if isinstance(raw_history, list):
+        for entry in raw_history[-10:]:
+            if (
+                isinstance(entry, dict)
+                and entry.get("role") in ("user", "assistant")
+                and isinstance(entry.get("content"), str)
+                and entry["content"].strip()
+            ):
+                sanitized_history.append({
+                    "role": entry["role"],
+                    "content": entry["content"].strip(),
                 })
-                save_pending_alarms(alarms)
-                
-            actions.append({
-                "action": func_name,
-                "args": args
-            })
-            
-        # Return first action for backward compatibility, and the complete actions array
-        return jsonify({
-            "action": actions[0]["action"],
-            "args": actions[0]["args"],
-            "actions": actions
-        })
 
-    return jsonify({"error": "Could not parse event or alarm", "raw": message.content}), 400
+    now = datetime.now(SGT)
+    messages = [
+        {"role": "system", "content": build_system_prompt(now)},
+        *sanitized_history,
+        {"role": "user", "content": text},
+    ]
+
+    try:
+        response = client.chat.completions.create(
+            model=MODEL,
+            messages=messages,
+            tools=[CREATE_EVENT_TOOL, DELETE_EVENT_TOOL, CREATE_ALARM_TOOL],
+            tool_choice="auto",
+            max_tokens=500,
+        )
+
+        message = response.choices[0].message
+        if message.tool_calls:
+            actions = []
+            for tool_call in message.tool_calls:
+                func_name = tool_call.function.name
+                args = json.loads(tool_call.function.arguments)
+
+                if func_name == "create_alarm" and not args.get("needs_clarification"):
+                    # Append to persistent alarms queue
+                    alarms = get_pending_alarms()
+                    alarms.append({
+                        "time": args.get("time"),
+                        "label": args.get("label"),
+                        "created_at": datetime.now(SGT).isoformat()
+                    })
+                    save_pending_alarms(alarms)
+
+                actions.append({
+                    "action": func_name,
+                    "args": args
+                })
+
+            # Return first action for backward compatibility, and the complete actions array
+            return jsonify({
+                "action": actions[0]["action"],
+                "args": actions[0]["args"],
+                "actions": actions
+            })
+
+        return jsonify({"error": "Could not parse event or alarm", "raw": message.content}), 400
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 @app.route("/api/alarms/pending", methods=["GET"])
 def api_pending_alarms():
