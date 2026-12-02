@@ -420,6 +420,23 @@
       border-radius: 8px;
       flex-shrink: 0;
     }
+    .recurrence-badge {
+      display: inline-block;
+      margin-top: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: var(--accent);
+    }
+    .skipped-note {
+      display: block;
+      margin-top: 3px;
+      font-size: 11px;
+      color: #fde68a;
+    }
   </style>
 </head>
 <body>
@@ -437,7 +454,7 @@
 
     <!-- Tab 1: Single Event -->
     <div id="tab-single" class="tab-content active">
-      <textarea id="eventInput" placeholder="e.g. Basketball Practice 830-1030pm 7th July (or ask to remove/cancel an event)" required></textarea>
+      <textarea id="eventInput" placeholder="e.g. BN2201 Class every Monday 10am-12pm except Recess Week, or Move Basketball Practice to Thursday 9pm" required></textarea>
       <div id="clarificationBanner" class="clarification-banner">
         <span id="clarificationText"></span>
         <button type="button" id="resetClarificationBtn" class="btn-secondary">Start Over</button>
@@ -637,6 +654,152 @@
       return `${year}${month}${day}`;
     }
 
+    function buildRRuleFromObject(recurrence, isAllDay = false) {
+      if (!recurrence || !recurrence.freq) return null;
+      const freq = String(recurrence.freq).trim().toUpperCase();
+      if (!['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].includes(freq)) return null;
+
+      const parts = [`FREQ=${freq}`];
+      const interval = parseInt(recurrence.interval, 10);
+      if (!isNaN(interval) && interval > 1) {
+        parts.push(`INTERVAL=${interval}`);
+      }
+      if (Array.isArray(recurrence.byday) && recurrence.byday.length > 0) {
+        parts.push(`BYDAY=${recurrence.byday.map(d => String(d).trim().toUpperCase()).join(',')}`);
+      }
+      if (recurrence.until && isDateOnly(recurrence.until)) {
+        if (isAllDay) {
+          parts.push(`UNTIL=${recurrence.until.replace(/-/g, '')}`);
+        } else {
+          const untilDate = new Date(`${recurrence.until}T23:59:59+08:00`);
+          if (!isNaN(untilDate.getTime())) {
+            parts.push(`UNTIL=${formatDateToICS(untilDate)}`);
+          }
+        }
+      } else if (recurrence.count && parseInt(recurrence.count, 10) >= 1) {
+        parts.push(`COUNT=${parseInt(recurrence.count, 10)}`);
+      }
+      return parts.join(';');
+    }
+
+    function formatExdateICSLine(dateStr, eventStart, isAllDay) {
+      if (!isDateOnly(dateStr)) return null;
+      if (isAllDay) {
+        return `EXDATE;VALUE=DATE:${dateStr.replace(/-/g, '')}`;
+      }
+      const startStr = typeof eventStart === 'string' ? eventStart.trim() : '';
+      const timeMatch = startStr.match(/T(\d{2}:\d{2}:\d{2})(Z|[+-]\d{2}:\d{2})?$/);
+      const timePart = timeMatch ? timeMatch[1] : '00:00:00';
+      const tzPart = (timeMatch && timeMatch[2]) ? timeMatch[2] : '+08:00';
+      const dt = new Date(`${dateStr}T${timePart}${tzPart}`);
+      if (isNaN(dt.getTime())) return null;
+      return `EXDATE:${formatDateToICS(dt)}`;
+    }
+
+    function formatRecurrenceSummary(evt) {
+      const rec = evt.recurrence;
+      if (!rec || !rec.freq) return '';
+      const freqLabels = { DAILY: 'Daily', WEEKLY: 'Weekly', MONTHLY: 'Monthly', YEARLY: 'Yearly' };
+      const unitLabels = { DAILY: 'days', WEEKLY: 'weeks', MONTHLY: 'months', YEARLY: 'years' };
+      const interval = parseInt(rec.interval, 10) || 1;
+      let label = interval > 1
+        ? `Every ${interval} ${unitLabels[rec.freq] || rec.freq.toLowerCase()}`
+        : (freqLabels[rec.freq] || rec.freq);
+      if (Array.isArray(rec.byday) && rec.byday.length > 0) {
+        label += ` (${rec.byday.join(', ')})`;
+      }
+      const occCount = Array.isArray(evt.occurrences) ? evt.occurrences.length : null;
+      if (occCount !== null) {
+        label += ` • ${occCount}${evt.truncated ? '+' : ''} dates`;
+      }
+      const skipped = Array.isArray(evt.skipped_dates)
+        ? evt.skipped_dates
+        : (Array.isArray(rec.exdates) ? rec.exdates : []);
+      if (skipped.length > 0) {
+        label += ` • ${skipped.length} skipped`;
+      }
+      return label;
+    }
+
+    function applyEventUpdate(events, args) {
+      let matchIndex = -1;
+      if (args.target_uid) {
+        matchIndex = events.findIndex(e => e.uid === args.target_uid);
+      }
+      if (matchIndex === -1 && args.target_title) {
+        const needle = String(args.target_title).toLowerCase();
+        const matches = events
+          .map((e, idx) => ({ e, idx }))
+          .filter(item => (item.e.title || '').toLowerCase().includes(needle));
+        if (matches.length === 1) {
+          matchIndex = matches[0].idx;
+        } else if (matches.length > 1 && args.target_date) {
+          const dateMatches = matches.filter(item => (item.e.start || '').includes(args.target_date));
+          if (dateMatches.length === 1) {
+            matchIndex = dateMatches[0].idx;
+          } else {
+            throw new Error(`Multiple events matched "${args.target_title}". Please be more specific.`);
+          }
+        } else if (matches.length > 1) {
+          throw new Error(`Multiple events matched "${args.target_title}". Please specify which date to update.`);
+        }
+      }
+      if (matchIndex === -1) {
+        throw new Error(`Could not find any saved event matching "${args.target_title || args.target_uid || 'event'}".`);
+      }
+
+      const existing = events[matchIndex];
+      const updated = {
+        ...existing,
+        uid: existing.uid,
+        sequence: (Number.isInteger(existing.sequence) ? existing.sequence : 0) + 1
+      };
+
+      const directFields = ['title', 'start', 'end', 'all_day', 'location', 'notes', 'alert_minutes'];
+      for (const field of directFields) {
+        if (args[field] !== undefined && args[field] !== null) {
+          updated[field] = args[field];
+        }
+      }
+
+      if (args.recurrence) {
+        updated.recurrence = { ...args.recurrence };
+      } else if (existing.recurrence) {
+        updated.recurrence = { ...existing.recurrence };
+      }
+
+      if (updated.recurrence && (Array.isArray(args.add_exdates) || Array.isArray(args.remove_exdates))) {
+        const exSet = new Set(Array.isArray(updated.recurrence.exdates) ? updated.recurrence.exdates : []);
+        if (Array.isArray(args.add_exdates)) {
+          args.add_exdates.forEach(d => { if (isDateOnly(d)) exSet.add(d); });
+        }
+        if (Array.isArray(args.remove_exdates)) {
+          args.remove_exdates.forEach(d => exSet.delete(d));
+        }
+        updated.recurrence.exdates = Array.from(exSet).sort();
+      }
+
+      if (args.rrule) {
+        updated.rrule = args.rrule;
+      } else if (updated.recurrence) {
+        const isAllDay = Boolean(updated.all_day || isDateOnly(updated.start));
+        updated.rrule = buildRRuleFromObject(updated.recurrence, isAllDay);
+      }
+
+      if (Array.isArray(args.occurrences)) {
+        updated.occurrences = args.occurrences;
+        updated.truncated = Boolean(args.truncated);
+      }
+      if (Array.isArray(args.skipped_dates)) {
+        updated.skipped_dates = args.skipped_dates;
+      } else if (updated.recurrence && Array.isArray(updated.recurrence.exdates)) {
+        updated.skipped_dates = [...updated.recurrence.exdates];
+      }
+
+      events[matchIndex] = updated;
+      return { updatedEvent: updated, index: matchIndex };
+    }
+
     // Stored events logic
     function getStoredEvents() {
       const stored = localStorage.getItem('agent_events');
@@ -665,8 +828,19 @@
               ? dateObj.toLocaleDateString([], { dateStyle: 'medium' })
               : dateObj.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }));
         const gCalUrl = generateGoogleCalendarUrl(evt);
+        const recSummary = formatRecurrenceSummary(evt);
+        const skippedList = Array.isArray(evt.skipped_dates)
+          ? evt.skipped_dates
+          : (evt.recurrence && Array.isArray(evt.recurrence.exdates) ? evt.recurrence.exdates : []);
+        const recBadgeHtml = recSummary
+          ? `<br><span class="recurrence-badge" title="${escapeHtml(skippedList.length ? 'Skipped: ' + skippedList.join(', ') : recSummary)}">🔁 ${escapeHtml(recSummary)}</span>`
+          : '';
+        const skippedHtml = skippedList.length > 0
+          ? `<span class="skipped-note">Skipped: ${escapeHtml(skippedList.join(', '))}</span>`
+          : '';
+
         tr.innerHTML = `
-          <td><strong>${escapeHtml(evt.title)}</strong><br><span style="font-size: 11px; color: var(--text-muted);">${escapeHtml(evt.notes || '')}</span></td>
+          <td><strong>${escapeHtml(evt.title)}</strong>${recBadgeHtml}${skippedHtml}<br><span style="font-size: 11px; color: var(--text-muted);">${escapeHtml(evt.notes || '')}</span></td>
           <td>${escapeHtml(formattedDate)}</td>
           <td>${escapeHtml(evt.location || 'N/A')}</td>
           <td>
@@ -709,6 +883,7 @@
     function generateCancelICS(event) {
       const created = formatDateToICS(new Date());
       const uid = event.uid || `${Date.now()}@calendaragent`;
+      const nextSequence = (Number.isInteger(event.sequence) ? event.sequence : 0) + 1;
       const isAllDay = Boolean(event.all_day || event.allDay || (isDateOnly(event.start) && (!event.end || isDateOnly(event.end))));
 
       if (isAllDay) {
@@ -729,7 +904,7 @@
           'BEGIN:VEVENT',
           `UID:${uid}`,
           `DTSTAMP:${created}`,
-          'SEQUENCE:1',
+          `SEQUENCE:${nextSequence}`,
           'STATUS:CANCELLED',
           `DTSTART;VALUE=DATE:${start}`,
           `DTEND;VALUE=DATE:${end}`,
@@ -752,7 +927,7 @@
         'BEGIN:VEVENT',
         `UID:${uid}`,
         `DTSTAMP:${created}`,
-        'SEQUENCE:1',
+        `SEQUENCE:${nextSequence}`,
         'STATUS:CANCELLED',
         `DTSTART:${start}`,
         `DTEND:${end}`,
@@ -766,6 +941,7 @@
       const created = formatDateToICS(new Date());
       const isAllDay = Boolean(event.all_day || event.allDay || (isDateOnly(event.start) && (!event.end || isDateOnly(event.end))));
       const uid = event.uid || `${Date.now()}${uidSuffix !== '' ? '-' + uidSuffix : ''}@calendaragent`;
+      const sequence = Number.isInteger(event.sequence) ? event.sequence : 0;
 
       const hasAlert = event.alert_minutes !== null && event.alert_minutes !== undefined && event.alert_minutes !== '' && !isNaN(Number(event.alert_minutes));
       const alarmLines = hasAlert ? [
@@ -779,7 +955,8 @@
       const lines = [
         'BEGIN:VEVENT',
         `UID:${uid}`,
-        `DTSTAMP:${created}`
+        `DTSTAMP:${created}`,
+        `SEQUENCE:${sequence}`
       ];
 
       if (isAllDay) {
@@ -803,6 +980,19 @@
           `DTSTART:${formatDateToICS(startDate)}`,
           `DTEND:${formatDateToICS(endDate)}`
         );
+      }
+
+      const rrule = event.rrule || buildRRuleFromObject(event.recurrence, isAllDay);
+      if (rrule) {
+        lines.push(`RRULE:${rrule}`);
+        const rawExdates = (event.recurrence && Array.isArray(event.recurrence.exdates))
+          ? event.recurrence.exdates
+          : (Array.isArray(event.skipped_dates) ? event.skipped_dates : []);
+        const uniqueExdates = Array.from(new Set(rawExdates)).sort();
+        uniqueExdates.forEach(d => {
+          const exLine = formatExdateICSLine(d, event.start, isAllDay);
+          if (exLine) lines.push(exLine);
+        });
       }
 
       lines.push(`SUMMARY:${escapeICSText(event.title || 'Event')}`);
@@ -860,6 +1050,10 @@
         `details=${encodeURIComponent(event.notes || '')}`,
         `location=${encodeURIComponent(event.location || '')}`
       ];
+      const rrule = event.rrule || buildRRuleFromObject(event.recurrence, isAllDay);
+      if (rrule) {
+        params.push(`recur=${encodeURIComponent('RRULE:' + rrule)}`);
+      }
       return `${baseUrl}&${params.join('&')}`;
     }
 
@@ -900,10 +1094,21 @@
       statusMsg.textContent = 'Parsing command...';
 
       try {
+        const week1Input = document.getElementById('startDate');
+        const hasRecessInput = document.getElementById('hasRecessWeek');
+        const semesterContext = (week1Input && week1Input.value)
+          ? { week1_monday: week1Input.value, has_recess_week: Boolean(hasRecessInput && hasRecessInput.checked) }
+          : null;
+
         const response = await fetch('/parse-event', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text, history: conversationHistory })
+          body: JSON.stringify({
+            text,
+            history: conversationHistory,
+            existing_events: getStoredEvents(),
+            semester_context: semesterContext
+          })
         });
 
         const data = await response.json();
@@ -939,13 +1144,19 @@
             const uid = `${Date.now()}@calendaragent`;
             const newEvent = {
               uid: uid,
+              sequence: 0,
               title: args.title,
               start: args.start,
               end: args.end,
               location: args.location || '',
               notes: args.notes || '',
               all_day: args.all_day || false,
-              alert_minutes: args.alert_minutes !== undefined ? args.alert_minutes : null
+              alert_minutes: args.alert_minutes !== undefined ? args.alert_minutes : null,
+              recurrence: args.recurrence || null,
+              rrule: args.rrule || null,
+              occurrences: Array.isArray(args.occurrences) ? args.occurrences : null,
+              skipped_dates: Array.isArray(args.skipped_dates) ? args.skipped_dates : null,
+              truncated: Boolean(args.truncated)
             };
 
             const icsContent = generateICS(newEvent);
@@ -963,9 +1174,41 @@
             saveStoredEvents(currentEvents);
 
             const gCalUrl = generateGoogleCalendarUrl(newEvent);
+            const recSummary = formatRecurrenceSummary(newEvent);
+            const recLine = recSummary ? `- <span style="color: var(--text-muted);">Recurrence:</span> 🔁 ${escapeHtml(recSummary)}<br>` : '';
+            const exdateWarning = (newEvent.skipped_dates && newEvent.skipped_dates.length > 0)
+              ? `- <span style="color: #fde68a;">Skipped dates (${escapeHtml(newEvent.skipped_dates.join(', '))}) are preserved in the .ics file (Google Calendar web link ignores exclusions).</span><br>`
+              : '';
             successHTML += `📅 <strong>Event Created:</strong> "${escapeHtml(args.title)}"!<br>` +
+              recLine +
               `- <span style="color: var(--text-muted);">Apple Calendar:</span> Tap the downloaded .ics file.<br>` +
-              `- <span style="color: var(--text-muted);">Google Calendar:</span> <a href="${escapeHtml(gCalUrl)}" target="_blank" rel="noopener noreferrer" style="color: var(--accent); text-decoration: underline; font-weight: 600;">Add to Google Calendar</a><br><br>`;
+              `- <span style="color: var(--text-muted);">Google Calendar:</span> <a href="${escapeHtml(gCalUrl)}" target="_blank" rel="noopener noreferrer" style="color: var(--accent); text-decoration: underline; font-weight: 600;">Add to Google Calendar</a><br>` +
+              exdateWarning + '<br>';
+          } else if (action === 'update_event') {
+            const currentEvents = getStoredEvents();
+            const { updatedEvent } = applyEventUpdate(currentEvents, args);
+            saveStoredEvents(currentEvents);
+
+            const icsContent = generateICS(updatedEvent);
+            const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `update_${(updatedEvent.title || 'event').replace(/[^a-z0-9]/gi, '_')}.ics`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+
+            const gCalUrl = generateGoogleCalendarUrl(updatedEvent);
+            const recSummary = formatRecurrenceSummary(updatedEvent);
+            const recLine = recSummary ? `- <span style="color: var(--text-muted);">Recurrence:</span> 🔁 ${escapeHtml(recSummary)}<br>` : '';
+            const exdateWarning = (updatedEvent.skipped_dates && updatedEvent.skipped_dates.length > 0)
+              ? `- <span style="color: #fde68a;">Skipped dates: ${escapeHtml(updatedEvent.skipped_dates.join(', '))} (import the updated .ics to apply in place).</span><br>`
+              : '';
+            successHTML += `✏️ <strong>Event Updated:</strong> "${escapeHtml(updatedEvent.title)}" (rev ${updatedEvent.sequence})!<br>` +
+              recLine +
+              `- <span style="color: var(--text-muted);">Apple / Google Calendar:</span> Import the downloaded .ics file to update the existing event in place.<br>` +
+              `- <span style="color: var(--text-muted);">Google Calendar Link:</span> <a href="${escapeHtml(gCalUrl)}" target="_blank" rel="noopener noreferrer" style="color: var(--accent); text-decoration: underline; font-weight: 600;">Open in Google Calendar</a><br>` +
+              exdateWarning + '<br>';
           } else if (action === 'create_alarm') {
             successHTML += `⏰ <strong>Alarm Queued:</strong> set for <strong>${escapeHtml(args.time)}</strong> (Label: "${escapeHtml(args.label)}"). This will sync to your phone's Clock automatically when you close the app.<br><br>`;
           } else if (action === 'delete_event') {

@@ -38,10 +38,103 @@ class TestCalendarAgent(unittest.TestCase):
         if os.path.exists(self._tmp_alarms.name):
             os.unlink(self._tmp_alarms.name)
 
-    def test_create_event_tool_includes_all_day(self):
+    def test_create_event_tool_includes_all_day_and_recurrence(self):
         props = CREATE_EVENT_TOOL["function"]["parameters"]["properties"]
         self.assertIn("all_day", props)
         self.assertEqual(props["all_day"]["type"], "boolean")
+        self.assertIn("recurrence", props)
+        self.assertEqual(props["recurrence"]["type"], "object")
+        self.assertIn("exdates", props["recurrence"]["properties"])
+
+    def test_update_event_tool_exists(self):
+        self.assertTrue(hasattr(app_module, "UPDATE_EVENT_TOOL"))
+        props = app_module.UPDATE_EVENT_TOOL["function"]["parameters"]["properties"]
+        for field in ("target_uid", "target_title", "target_date", "start", "end", "recurrence", "add_exdates", "remove_exdates"):
+            self.assertIn(field, props)
+
+    @patch.object(app_module.client.chat.completions, "create")
+    def test_parse_event_enriches_recurring_create_event(self, mock_create):
+        mock_create.return_value = _mock_tool_response([
+            ("create_event", {
+                "title": "BN2201 Class",
+                "start": "2026-01-12T10:00:00+08:00",
+                "end": "2026-01-12T12:00:00+08:00",
+                "recurrence": {
+                    "freq": "WEEKLY",
+                    "byday": ["MO"],
+                    "until": "2026-04-17",
+                    "exdates": ["2026-02-23", "2026-04-06", "2026-04-13"],
+                },
+                "needs_clarification": False,
+            })
+        ])
+
+        response = self.client.post(
+            "/parse-event",
+            json={
+                "text": "BN2201 Class every monday 10am-12pm except Recess Week and 2 weeks before Exam Week",
+                "semester_context": {"week1_monday": "2026-01-12", "has_recess_week": True},
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()
+        args = data["args"]
+        self.assertEqual(args["rrule"], "FREQ=WEEKLY;BYDAY=MO;UNTIL=20260417T155959Z")
+        self.assertEqual(args["skipped_dates"], ["2026-02-23", "2026-04-06", "2026-04-13"])
+        self.assertEqual(len(args["occurrences"]), 11)
+
+        # Verify semester context was injected into the system prompt
+        system_prompt = mock_create.call_args.kwargs["messages"][0]["content"]
+        self.assertIn("Recess Week: 2026-02-23 to 2026-03-01", system_prompt)
+        # Verify UPDATE_EVENT_TOOL was passed to LLM
+        tool_names = [t["function"]["name"] for t in mock_create.call_args.kwargs["tools"]]
+        self.assertIn("update_event", tool_names)
+
+    @patch.object(app_module.client.chat.completions, "create")
+    def test_parse_event_update_event_merges_exdates_from_existing_events(self, mock_create):
+        existing_events = [
+            {
+                "uid": "1720000000@calendaragent",
+                "title": "BN2201 Class",
+                "start": "2026-01-12T10:00:00+08:00",
+                "end": "2026-01-12T12:00:00+08:00",
+                "all_day": False,
+                "recurrence": {
+                    "freq": "WEEKLY",
+                    "byday": ["MO"],
+                    "until": "2026-02-02",
+                    "exdates": [],
+                },
+            }
+        ]
+        mock_create.return_value = _mock_tool_response([
+            ("update_event", {
+                "target_uid": "1720000000@calendaragent",
+                "target_title": "BN2201 Class",
+                "add_exdates": ["2026-01-19"],
+                "needs_clarification": False,
+            })
+        ])
+
+        response = self.client.post(
+            "/parse-event",
+            json={
+                "text": "Skip next Monday's BN2201 class",
+                "existing_events": existing_events,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()
+        self.assertEqual(data["action"], "update_event")
+        args = data["args"]
+        self.assertEqual(args["recurrence"]["exdates"], ["2026-01-19"])
+        self.assertEqual(args["skipped_dates"], ["2026-01-19"])
+        self.assertEqual(args["rrule"], "FREQ=WEEKLY;BYDAY=MO;UNTIL=20260202T155959Z")
+        self.assertEqual(len(args["occurrences"]), 3)  # Jan 12, Jan 26, Feb 2
+
+        system_prompt = mock_create.call_args.kwargs["messages"][0]["content"]
+        self.assertIn("1720000000@calendaragent", system_prompt)
+        self.assertIn("BN2201 Class", system_prompt)
 
     def test_parse_event_no_text_returns_400(self):
         response = self.client.post("/parse-event", json={"text": "   "})
