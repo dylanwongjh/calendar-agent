@@ -4,475 +4,924 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Calendar Agent</title>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg: #090f1d;
-      --card-bg: rgba(15, 23, 42, 0.45);
-      --card-border: rgba(147, 197, 253, 0.15);
-      --text: #f0f9ff;
-      --text-muted: #93c5fd;
-      --accent: #38bdf8;
-      --accent-hover: #0ea5e9;
-      --accent-success: #0d9488;
-      --accent-success-hover: #0f766e;
+      --bg: #f5f5f7;
+      --surface: #ffffff;
+      --surface-subtle: #f8fafc;
+      --surface-grouped: #eef2f6;
+      --border: rgba(15, 23, 42, 0.08);
+      --border-strong: rgba(15, 23, 42, 0.14);
+      --text: #1d1d1f;
+      --text-secondary: #515154;
+      --text-muted: #6e6e73;
+      --accent: #007aff;
+      --accent-hover: #0066d6;
+      --accent-active: #0055b3;
+      --accent-soft: rgba(0, 122, 255, 0.10);
+      --accent-soft-hover: rgba(0, 122, 255, 0.16);
+      --accent-ring: rgba(0, 122, 255, 0.18);
+      --success: #007aff;
+      --success-hover: #0066d6;
+      --danger: #ff3b30;
+      --danger-text: #d92d20;
+      --danger-soft: rgba(255, 59, 48, 0.09);
+      --danger-soft-hover: rgba(255, 59, 48, 0.16);
+      --warning-bg: #fffbeb;
+      --warning-border: #fcd34d;
+      --warning-text: #92400e;
+      --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 18px 42px -14px rgba(15, 23, 42, 0.10);
+      --shadow-pill: 0 1px 3px rgba(15, 23, 42, 0.09), 0 1px 1px rgba(15, 23, 42, 0.04);
+      --radius-xl: 26px;
+      --radius-lg: 16px;
+      --radius-md: 12px;
+      --radius-sm: 9px;
     }
+
     * {
       box-sizing: border-box;
       margin: 0;
       padding: 0;
     }
+
     body {
-      background: radial-gradient(circle at 50% 50%, #142442 0%, #060a12 100%);
+      background:
+        radial-gradient(ellipse 85% 48% at 50% -8%, rgba(0, 122, 255, 0.10), transparent 68%),
+        var(--bg);
       color: var(--text);
-      font-family: 'Outfit', sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "Helvetica Neue", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 40px 20px 56px;
+      overflow-x: hidden;
+      line-height: 1.45;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 680px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      padding: 36px 34px 34px;
+      box-shadow: var(--shadow-card);
+      position: relative;
+    }
+
+    /* Brand Header with Live Apple Calendar Tile */
+    .app-header {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      margin-bottom: 26px;
+    }
+
+    .cal-emblem {
+      width: 54px;
+      height: 54px;
+      border-radius: 14px;
+      background: #ffffff;
+      border: 1px solid rgba(0, 122, 255, 0.18);
+      box-shadow: 0 6px 18px -6px rgba(0, 122, 255, 0.28), 0 1px 2px rgba(15, 23, 42, 0.06);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      margin-bottom: 14px;
+      user-select: none;
+    }
+
+    .cal-emblem-month {
+      background: linear-gradient(180deg, #0a84ff 0%, #007aff 100%);
+      color: #ffffff;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 3px 0 2px;
+      line-height: 1.2;
+    }
+
+    .cal-emblem-day {
+      flex: 1;
       display: flex;
       align-items: center;
       justify-content: center;
-      min-height: 100vh;
-      padding: 20px;
-      overflow-x: hidden;
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--text);
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
     }
-    #snowCanvas {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      pointer-events: none;
-      z-index: 0;
-    }
-    .container {
-      width: 100%;
-      max-width: 600px;
-      background: var(--card-bg);
-      border: 1px solid var(--card-border);
-      border-radius: 24px;
-      padding: 32px;
-      backdrop-filter: blur(24px);
-      -webkit-backdrop-filter: blur(24px);
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4), 0 0 40px rgba(56, 189, 248, 0.04);
-      position: relative;
-      z-index: 10;
-    }
+
     h1 {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
       font-size: 28px;
       font-weight: 700;
-      margin-bottom: 8px;
-      background: linear-gradient(to right, #ffffff, #93c5fd);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      text-align: center;
-      text-shadow: 0 2px 10px rgba(56, 189, 248, 0.1);
+      letter-spacing: -0.025em;
+      color: var(--text);
+      margin-bottom: 6px;
     }
+
     .subtitle {
       color: var(--text-muted);
-      font-size: 14px;
-      margin-bottom: 24px;
-      text-align: center;
-      opacity: 0.9;
+      font-size: 14.5px;
+      font-weight: 400;
+      max-width: 440px;
     }
-    /* Tabs styling */
+
+    /* Apple Segmented Control */
     .tabs {
       display: flex;
-      gap: 8px;
-      background: rgba(15, 23, 42, 0.6);
-      padding: 6px;
-      border-radius: 16px;
+      gap: 4px;
+      background: var(--surface-grouped);
+      padding: 4px;
+      border-radius: 14px;
       margin-bottom: 24px;
-      border: 1px solid var(--card-border);
+      border: 1px solid rgba(15, 23, 42, 0.04);
     }
+
     .tab-btn {
       flex: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
       background: transparent;
       border: none;
       color: var(--text-muted);
-      padding: 12px;
-      font-size: 14px;
+      padding: 10px 12px;
+      font-size: 13.5px;
       font-weight: 600;
-      border-radius: 12px;
+      border-radius: 10px;
       cursor: pointer;
-      transition: all 0.2s ease;
+      transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
       margin-top: 0;
+      white-space: nowrap;
     }
+
+    .tab-btn svg {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+      stroke: currentColor;
+    }
+
+    .tab-btn:hover:not(.active) {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.55);
+      box-shadow: none;
+    }
+
     .tab-btn.active {
-      background: var(--accent);
-      color: #060a12;
-      box-shadow: 0 0 12px rgba(56, 189, 248, 0.3);
+      background: #ffffff;
+      color: var(--accent);
+      box-shadow: var(--shadow-pill);
     }
+
     .tab-content {
       display: none;
+      animation: fadeSlideIn 0.2s ease;
     }
+
     .tab-content.active {
       display: block;
     }
-    /* Common Inputs */
+
+    @keyframes fadeSlideIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Inputs */
+    .composer-label-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
+    .composer-label {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      letter-spacing: -0.01em;
+    }
+
+    .composer-hint {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
     textarea {
       width: 100%;
-      height: 120px;
-      background: rgba(15, 23, 42, 0.5);
-      border: 1px solid var(--card-border);
-      border-radius: 16px;
+      height: 118px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
       color: var(--text);
-      padding: 16px;
-      font-size: 16px;
+      padding: 14px 16px;
+      font-size: 15px;
+      line-height: 1.5;
       font-family: inherit;
-      resize: none;
+      resize: vertical;
+      min-height: 104px;
       outline: none;
-      transition: border-color 0.2s, box-shadow 0.2s;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
     }
+
+    textarea::placeholder {
+      color: #8e8e93;
+    }
+
     textarea:focus {
+      background: #ffffff;
       border-color: var(--accent);
-      box-shadow: 0 0 8px rgba(56, 189, 248, 0.2);
+      box-shadow: 0 0 0 4px var(--accent-ring);
     }
+
+    /* Quick Example Chips */
+    .example-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 10px;
+    }
+
+    .example-chip {
+      width: auto;
+      margin-top: 0;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: #f2f7ff;
+      color: var(--accent-hover);
+      border: 1px solid rgba(0, 122, 255, 0.18);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .example-chip:hover {
+      background: #e3efff;
+      border-color: rgba(0, 122, 255, 0.35);
+      box-shadow: none;
+    }
+
     /* Upload Zone */
     .upload-zone {
-      border: 2px dashed var(--card-border);
-      border-radius: 16px;
-      padding: 32px 20px;
+      border: 1.5px dashed rgba(0, 122, 255, 0.32);
+      border-radius: var(--radius-lg);
+      padding: 30px 20px;
       text-align: center;
       cursor: pointer;
-      background: rgba(15, 23, 42, 0.3);
-      transition: all 0.2s ease;
+      background: linear-gradient(180deg, #fafcff 0%, #f4f8ff 100%);
+      transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
     }
+
     .upload-zone:hover, .upload-zone.dragover {
       border-color: var(--accent);
-      background: rgba(56, 189, 248, 0.05);
+      background: #edf5ff;
+      box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.08);
     }
+
+    .upload-zone p {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    .upload-subhint {
+      display: block;
+      margin-top: 4px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
     .upload-zone img {
       max-width: 100%;
-      max-height: 150px;
-      border-radius: 8px;
-      margin-top: 12px;
+      max-height: 180px;
+      border-radius: 12px;
+      margin: 8px auto 0;
       display: none;
+      border: 1px solid var(--border);
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
     }
+
     .upload-icon {
-      font-size: 32px;
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: rgba(0, 122, 255, 0.10);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       margin-bottom: 12px;
     }
-    /* Form Group Row */
+
+    .upload-icon svg {
+      width: 22px;
+      height: 22px;
+      stroke: currentColor;
+    }
+
+    /* Form Controls */
     .form-row {
       display: flex;
       gap: 16px;
       margin-top: 16px;
     }
+
     .form-group {
       flex: 1;
       display: flex;
       flex-direction: column;
       gap: 6px;
     }
+
     .form-group label {
       font-size: 12px;
       font-weight: 600;
-      color: var(--text-muted);
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
+      color: var(--text-secondary);
+      letter-spacing: 0.01em;
     }
+
     .form-group input[type="date"] {
-      background: rgba(15, 23, 42, 0.5);
-      border: 1px solid var(--card-border);
-      border-radius: 12px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
       color: var(--text);
-      padding: 12px;
+      padding: 11px 13px;
       font-family: inherit;
       font-size: 14px;
       outline: none;
-      transition: border-color 0.2s;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
     }
+
     .form-group input[type="date"]:focus {
+      background: #ffffff;
       border-color: var(--accent);
+      box-shadow: 0 0 0 4px var(--accent-ring);
     }
+
     .checkbox-group {
       flex-direction: row;
       align-items: center;
       gap: 10px;
-      margin-top: 10px;
+      margin-top: 12px;
+      padding: 10px 12px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
     }
-    .checkbox-group input {
-      width: 18px;
-      height: 18px;
-      accent-color: var(--accent);
+
+    .checkbox-group label {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
       cursor: pointer;
     }
-    /* Buttons */
+
+    .checkbox-group input {
+      width: 17px;
+      height: 17px;
+      accent-color: var(--accent);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    /* Primary & Secondary Buttons */
     button {
       width: 100%;
       background: var(--accent);
-      color: #060a12;
+      color: #ffffff;
       border: none;
-      border-radius: 16px;
-      padding: 16px;
-      font-size: 16px;
+      border-radius: 13px;
+      padding: 13px 18px;
+      font-size: 15px;
       font-weight: 600;
+      font-family: inherit;
+      letter-spacing: -0.01em;
       cursor: pointer;
-      margin-top: 20px;
-      transition: background 0.2s, transform 0.1s, box-shadow 0.2s;
+      margin-top: 16px;
+      transition: background 0.16s ease, transform 0.1s ease, box-shadow 0.16s ease;
     }
+
     button:hover {
       background: var(--accent-hover);
-      box-shadow: 0 0 15px rgba(56, 189, 248, 0.25);
+      box-shadow: 0 6px 16px -4px rgba(0, 122, 255, 0.36);
     }
+
     button:active {
-      transform: scale(0.98);
+      transform: scale(0.99);
+      background: var(--accent-active);
     }
+
+    button:focus-visible,
+    a:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
     button:disabled {
-      background: rgba(255, 255, 255, 0.05);
-      color: var(--text-muted);
+      background: #e5e7eb;
+      color: #9ca3af;
       cursor: not-allowed;
       transform: none;
       box-shadow: none;
     }
-    .status {
-      margin-top: 16px;
-      font-size: 14px;
-      text-align: center;
-      min-height: 20px;
-    }
-    .status.error { color: #f87171; }
-    .status.success { color: #38bdf8; }
 
-    /* Timetable Preview Table */
+    /* Status Card */
+    .status {
+      margin-top: 14px;
+      font-size: 13.5px;
+      line-height: 1.55;
+      text-align: left;
+      border-radius: var(--radius-md);
+      transition: all 0.2s ease;
+    }
+
+    .status:empty {
+      display: none;
+      margin-top: 0;
+    }
+
+    .status:not(.error):not(.success) {
+      padding: 11px 14px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      text-align: center;
+    }
+
+    .status.error {
+      padding: 12px 14px;
+      background: #fff5f5;
+      border: 1px solid rgba(255, 59, 48, 0.26);
+      color: var(--danger-text);
+    }
+
+    .status.success {
+      padding: 14px 16px;
+      background: #f0f7ff;
+      border: 1px solid rgba(0, 122, 255, 0.22);
+      color: var(--text);
+    }
+
+    .status-muted {
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .status-link {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    .status-link:hover {
+      text-decoration: underline;
+    }
+
+    .status-warning {
+      color: var(--warning-text);
+      font-size: 12.5px;
+    }
+
+    /* Sections & Tables */
     .preview-section {
-      margin-top: 24px;
-      border-top: 1px solid var(--card-border);
-      padding-top: 24px;
+      margin-top: 26px;
+      border-top: 1px solid var(--border);
+      padding-top: 22px;
       display: none;
     }
+
     .preview-header {
-      font-size: 16px;
+      font-size: 14px;
       font-weight: 600;
+      color: var(--text);
+      letter-spacing: -0.01em;
       margin-bottom: 12px;
     }
+
     .table-wrapper {
-      max-height: 250px;
+      max-height: 290px;
       overflow-y: auto;
-      border: 1px solid var(--card-border);
-      border-radius: 12px;
-      background: rgba(15, 23, 42, 0.4);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: #ffffff;
     }
+
     table {
       width: 100%;
       border-collapse: collapse;
       font-size: 13px;
       text-align: left;
     }
+
     th, td {
-      padding: 10px 12px;
-      border-bottom: 1px solid var(--card-border);
+      padding: 11px 13px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
     }
+
     th {
-      background: rgba(15, 23, 42, 0.7);
+      background: var(--surface-subtle);
+      font-size: 11.5px;
       font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
       color: var(--text-muted);
       position: sticky;
       top: 0;
+      z-index: 1;
     }
+
+    td {
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    tbody tr:hover {
+      background: #fafcff;
+    }
+
     tr:last-child td {
       border-bottom: none;
     }
+
+    .row-notes {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .row-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      align-items: stretch;
+    }
+
+    .gcal-btn {
+      text-align: center;
+      background: var(--accent-soft);
+      color: var(--accent-hover);
+      border: 1px solid rgba(0, 122, 255, 0.16);
+      padding: 6px 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      border-radius: 8px;
+      text-decoration: none;
+      display: inline-block;
+      transition: background 0.15s ease;
+    }
+
+    .gcal-btn:hover {
+      background: var(--accent-soft-hover);
+    }
+
     .generate-btn {
-      background: var(--accent-success);
-      color: #fff;
+      background: var(--accent);
+      color: #ffffff;
     }
+
     .generate-btn:hover {
-      background: var(--accent-success-hover);
-      box-shadow: 0 0 15px rgba(13, 148, 136, 0.3);
+      background: var(--accent-hover);
     }
+
     .delete-btn {
-      background: #ef4444;
-      color: #fff;
-      padding: 6px 12px;
-      font-size: 12px;
+      background: var(--danger-soft);
+      color: var(--danger-text);
+      border: 1px solid rgba(255, 59, 48, 0.18);
+      padding: 6px 10px;
+      font-size: 11.5px;
+      font-weight: 600;
       border-radius: 8px;
       margin-top: 0;
       width: auto;
     }
+
     .delete-btn:hover {
-      background: #dc2626;
-      box-shadow: 0 0 8px rgba(239, 68, 68, 0.4);
+      background: var(--danger-soft-hover);
+      box-shadow: none;
+    }
+
+    .guide-box {
+      margin-top: 16px;
+      background: #f4f8ff;
+      border: 1px solid rgba(0, 122, 255, 0.18);
+      padding: 14px 16px;
+      border-radius: var(--radius-md);
+      font-size: 13px;
+      line-height: 1.6;
+      color: var(--text-secondary);
+    }
+
+    .guide-box strong.guide-title {
+      color: var(--accent-hover);
+      display: block;
+      margin-bottom: 4px;
+      font-size: 13px;
+    }
+
+    .guide-box a {
+      color: var(--accent);
+      font-weight: 600;
+      text-decoration: none;
+    }
+
+    .guide-box a:hover {
+      text-decoration: underline;
     }
 
     /* Event Cards List */
     .event-cards-list {
       display: flex;
       flex-direction: column;
-      gap: 16px;
-      margin-top: 16px;
-      max-height: 420px;
+      gap: 14px;
+      margin-top: 14px;
+      max-height: 440px;
       overflow-y: auto;
-      padding-right: 4px;
+      padding-right: 2px;
     }
+
     .event-card {
-      background: rgba(15, 23, 42, 0.6);
-      border: 1px solid var(--card-border);
-      border-radius: 16px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
       padding: 16px;
       display: flex;
       flex-direction: column;
       gap: 12px;
-      transition: border-color 0.2s;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
     }
+
     .event-card:hover {
-      border-color: var(--accent);
+      border-color: rgba(0, 122, 255, 0.35);
+      box-shadow: 0 4px 14px rgba(0, 122, 255, 0.06);
     }
+
     .event-card-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
     }
+
     .event-card-header h4 {
-      font-size: 15px;
+      font-size: 14px;
       font-weight: 600;
       color: var(--text);
     }
+
     .event-card-fields {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 10px;
     }
+
     .card-field {
       display: flex;
       flex-direction: column;
       gap: 4px;
     }
+
     .card-field.full-width {
       grid-column: span 2;
     }
+
     .card-field label {
       font-size: 11px;
       font-weight: 600;
       color: var(--text-muted);
       text-transform: uppercase;
+      letter-spacing: 0.04em;
     }
+
     .card-field input, .card-field textarea {
-      background: rgba(9, 15, 29, 0.7);
-      border: 1px solid var(--card-border);
-      border-radius: 8px;
+      background: #ffffff;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
       color: var(--text);
       padding: 8px 10px;
       font-size: 13px;
       font-family: inherit;
       height: auto;
+      min-height: 0;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
+
+    .card-field input:focus, .card-field textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-ring);
+    }
+
     .card-actions {
       display: flex;
       gap: 8px;
       justify-content: flex-end;
-      margin-top: 4px;
+      margin-top: 2px;
     }
+
     .btn-sm {
-      padding: 6px 12px;
-      font-size: 12px;
-      border-radius: 8px;
+      padding: 7px 13px;
+      font-size: 12.5px;
+      font-weight: 600;
+      border-radius: 9px;
       margin-top: 0;
       width: auto;
     }
+
     .btn-secondary {
-      background: rgba(147, 197, 253, 0.15);
+      background: #ffffff;
       color: var(--text);
-      border: 1px solid var(--card-border);
+      border: 1px solid var(--border-strong);
     }
+
     .btn-secondary:hover {
-      background: rgba(147, 197, 253, 0.25);
+      background: var(--surface-grouped);
+      box-shadow: none;
     }
+
     .btn-danger {
-      background: rgba(239, 68, 68, 0.2);
-      color: #f87171;
-      border: 1px solid rgba(239, 68, 68, 0.3);
+      background: var(--danger-soft);
+      color: var(--danger-text);
+      border: 1px solid rgba(255, 59, 48, 0.22);
     }
+
     .btn-danger:hover {
-      background: rgba(239, 68, 68, 0.35);
+      background: var(--danger-soft-hover);
+      box-shadow: none;
     }
+
     .btn-success {
-      background: var(--accent-success);
-      color: #fff;
+      background: var(--accent);
+      color: #ffffff;
     }
+
     .btn-success:hover {
-      background: var(--accent-success-hover);
+      background: var(--accent-hover);
     }
+
     .batch-toolbar {
       display: flex;
       gap: 10px;
-      margin-top: 16px;
+      margin-top: 12px;
     }
+
+    /* Clarification Banner */
     .clarification-banner {
       display: none;
       margin-top: 12px;
       padding: 12px 14px;
-      border-radius: 12px;
-      background: rgba(251, 191, 36, 0.12);
-      border: 1px solid rgba(251, 191, 36, 0.35);
-      color: #fde68a;
+      border-radius: var(--radius-md);
+      background: var(--warning-bg);
+      border: 1px solid var(--warning-border);
+      color: var(--warning-text);
       font-size: 13px;
+      font-weight: 500;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
     }
+
     .clarification-banner.visible {
       display: flex;
     }
+
     .clarification-banner button {
       margin-top: 0;
       width: auto;
-      padding: 6px 10px;
+      padding: 6px 11px;
       font-size: 12px;
       border-radius: 8px;
       flex-shrink: 0;
     }
+
+    /* Recurrence Pills */
     .recurrence-badge {
       display: inline-block;
-      margin-top: 4px;
-      padding: 2px 8px;
+      margin-top: 5px;
+      padding: 2px 9px;
       border-radius: 999px;
       font-size: 11px;
-      font-weight: 500;
-      background: rgba(56, 189, 248, 0.14);
-      border: 1px solid rgba(56, 189, 248, 0.35);
-      color: var(--accent);
+      font-weight: 600;
+      background: var(--accent-soft);
+      border: 1px solid rgba(0, 122, 255, 0.22);
+      color: var(--accent-hover);
     }
+
     .skipped-note {
       display: block;
-      margin-top: 3px;
+      margin-top: 4px;
       font-size: 11px;
-      color: #fde68a;
+      font-weight: 500;
+      color: var(--warning-text);
+    }
+
+    @media (max-width: 560px) {
+      body {
+        padding: 16px 12px 36px;
+      }
+      .container {
+        padding: 24px 18px 22px;
+        border-radius: 22px;
+      }
+      .tabs {
+        gap: 2px;
+      }
+      .tab-btn {
+        font-size: 12.5px;
+        padding: 9px 6px;
+        gap: 4px;
+      }
+      .tab-btn svg {
+        display: none;
+      }
+      .event-card-fields {
+        grid-template-columns: 1fr;
+      }
+      .card-field.full-width {
+        grid-column: span 1;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
     }
   </style>
 </head>
 <body>
-  <canvas id="snowCanvas"></canvas>
   <div class="container">
-    <h1>Calendar Agent</h1>
-    <p class="subtitle">Smart scheduling made completely effortless.</p>
+    <header class="app-header">
+      <div class="cal-emblem" aria-hidden="true">
+        <div class="cal-emblem-month" id="emblemWeekday">TUE</div>
+        <div class="cal-emblem-day" id="emblemDay">2</div>
+      </div>
+      <h1>Calendar Agent</h1>
+      <p class="subtitle">Natural language, timetables, and screenshots — ready for Calendar.</p>
+    </header>
 
-    <!-- Tabs Header -->
-    <div class="tabs">
-      <button class="tab-btn active" onclick="switchTab('single')">Single Event</button>
-      <button class="tab-btn" onclick="switchTab('timetable')">Import Timetable</button>
-      <button class="tab-btn" onclick="switchTab('event-image')">Event Screenshot</button>
+    <!-- Apple Segmented Tabs -->
+    <div class="tabs" role="tablist" aria-label="Scheduling modes">
+      <button class="tab-btn active" type="button" role="tab" aria-selected="true" onclick="switchTab('single')">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        Single Event
+      </button>
+      <button class="tab-btn" type="button" role="tab" aria-selected="false" onclick="switchTab('timetable')">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></svg>
+        Import Timetable
+      </button>
+      <button class="tab-btn" type="button" role="tab" aria-selected="false" onclick="switchTab('event-image')">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+        Event Screenshot
+      </button>
     </div>
 
     <!-- Tab 1: Single Event -->
     <div id="tab-single" class="tab-content active">
+      <div class="composer-label-row">
+        <label class="composer-label" for="eventInput">What would you like to schedule or change?</label>
+        <span class="composer-hint">⌘/Ctrl + Enter to run</span>
+      </div>
       <textarea id="eventInput" placeholder="e.g. BN2201 Class every Monday 10am-12pm except Recess Week, or Move Basketball Practice to Thursday 9pm" required></textarea>
+      <div class="example-chips" aria-label="Example prompts">
+        <button type="button" class="example-chip" data-prompt="Basketball Practice 830-1030pm 7th July">One-off event</button>
+        <button type="button" class="example-chip" data-prompt="BN2201 Class every Monday 10am-12pm except Recess Week and the 2 weeks before Exam Week">Smart recurring</button>
+        <button type="button" class="example-chip" data-prompt="Skip next Monday's BN2201 Class">Skip occurrence</button>
+      </div>
       <div id="clarificationBanner" class="clarification-banner">
         <span id="clarificationText"></span>
         <button type="button" id="resetClarificationBtn" class="btn-secondary">Start Over</button>
       </div>
-      <button id="submitBtn">Submit Command</button>
+      <button id="submitBtn">Add to Calendar</button>
       <div id="statusMsg" class="status"></div>
 
       <!-- Saved Events Section -->
-      <div class="preview-section" id="savedEventsSection" style="display: block; margin-top: 24px; border-top: 1px solid var(--card-border); padding-top: 24px;">
+      <div class="preview-section" id="savedEventsSection" style="display: block;">
         <div class="preview-header">My Scheduled Events</div>
         <div class="table-wrapper">
           <table>
             <thead>
               <tr>
                 <th>Event</th>
-                <th>Date & Time</th>
+                <th>Date &amp; Time</th>
                 <th>Location</th>
-                <th>Action</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody id="savedEventsBody">
@@ -486,8 +935,11 @@
     <!-- Tab 2: Timetable Upload -->
     <div id="tab-timetable" class="tab-content">
       <div class="upload-zone" id="uploadZone">
-        <div class="upload-icon">📅</div>
-        <p>Click or drag your timetable screenshot here to upload</p>
+        <div class="upload-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="M12 14v4M10 16h4"/></svg>
+        </div>
+        <p>Click or drop your timetable screenshot here</p>
+        <span class="upload-subhint">PNG, JPG, or HEIC screenshot from NUSMods / student portal</span>
         <input type="file" id="fileInput" accept="image/*" style="display: none;">
         <img id="imagePreview" alt="Timetable preview">
       </div>
@@ -501,10 +953,10 @@
 
       <div class="form-group checkbox-group">
         <input type="checkbox" id="hasRecessWeek" checked>
-        <label for="hasRecessWeek">Has recess week after Week 6 (standard for NUS/NTU)</label>
+        <label for="hasRecessWeek">Includes Recess Week after Week 6 (NUS / NTU standard)</label>
       </div>
 
-      <button id="parseBtn">Upload & Parse Timetable</button>
+      <button id="parseBtn">Parse Timetable</button>
       <div id="timetableStatus" class="status"></div>
 
       <!-- Preview parsed classes -->
@@ -545,14 +997,14 @@
           </table>
         </div>
 
-        <button id="generateCalendarBtn" class="generate-btn">Generate & Download ICS Calendar</button>
+        <button id="generateCalendarBtn" class="generate-btn">Download Timetable (.ics)</button>
 
-        <div style="margin-top: 16px; background: rgba(56, 189, 248, 0.08); border: 1px dashed var(--accent); padding: 16px; border-radius: 12px; font-size: 13px; line-height: 1.5;">
-          <strong style="color: var(--accent); display: block; margin-bottom: 6px;">Android / Google Calendar User Guide:</strong>
-          1. Click "Generate & Download ICS Calendar" to download the file.<br>
-          2. Open <a href="https://calendar.google.com" target="_blank" style="color: var(--accent); text-decoration: underline;">Google Calendar Web</a> on your computer.<br>
-          3. Go to <strong>Settings (gear icon) &gt; Import &amp; export</strong>.<br>
-          4. Select the downloaded `.ics` file, choose your calendar, and click <strong>Import</strong>.
+        <div class="guide-box">
+          <strong class="guide-title">Google Calendar Import Guide</strong>
+          1. Click <strong>Download Timetable (.ics)</strong> above.<br>
+          2. Open <a href="https://calendar.google.com" target="_blank" rel="noopener noreferrer">Google Calendar Web</a> on your computer.<br>
+          3. Go to <strong>Settings &gt; Import &amp; export</strong>.<br>
+          4. Select the downloaded <code>.ics</code> file, choose your calendar, and click <strong>Import</strong>.
         </div>
       </div>
     </div>
@@ -560,18 +1012,21 @@
     <!-- Tab 3: Event Screenshot Upload -->
     <div id="tab-event-image" class="tab-content">
       <div class="upload-zone" id="eventUploadZone">
-        <div class="upload-icon">🖼️</div>
-        <p>Click or drag screenshot of schedule / flyer / monthly calendar here</p>
+        <div class="upload-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+        </div>
+        <p>Click or drop a schedule, flyer, or calendar screenshot</p>
+        <span class="upload-subhint">Extracts multiple dates into editable cards ready for .ics export</span>
         <input type="file" id="eventFileInput" accept="image/*" style="display: none;">
         <img id="eventImagePreview" alt="Event Screenshot preview">
       </div>
 
-      <button id="parseEventImageBtn" style="margin-top: 16px;">Extract Events from Screenshot</button>
+      <button id="parseEventImageBtn">Extract Events from Screenshot</button>
       <div id="eventImageStatus" class="status"></div>
 
       <!-- Preview parsed screenshot events -->
       <div class="preview-section" id="eventImagePreviewSection">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
           <div class="preview-header" style="margin-bottom: 0;">Extracted Events (<span id="eventCountBadge">0</span>)</div>
         </div>
 
@@ -591,8 +1046,16 @@
     let parsedSlots = [];
     let parsedExams = [];
 
-    // Set default startDate to the next Monday
+    // Populate live Apple Calendar date emblem
     const today = new Date();
+    const emblemWeekdayEl = document.getElementById('emblemWeekday');
+    const emblemDayEl = document.getElementById('emblemDay');
+    if (emblemWeekdayEl && emblemDayEl) {
+      emblemWeekdayEl.textContent = today.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase();
+      emblemDayEl.textContent = String(today.getDate());
+    }
+
+    // Set default startDate to the next Monday
     const dayOfWeek = today.getDay();
     const daysUntilNextMonday = (1 + 7 - dayOfWeek) % 7 || 7;
     const nextMonday = new Date(today);
@@ -600,18 +1063,19 @@
     document.getElementById('startDate').value = nextMonday.toISOString().split('T')[0];
 
     function switchTab(tabId) {
-      document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+      const tabBtns = document.querySelectorAll('.tab-btn');
+      tabBtns.forEach(btn => {
+        btn.classList.remove('active');
+        if (btn.setAttribute) btn.setAttribute('aria-selected', 'false');
+      });
       document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
       
-      if (tabId === 'single') {
-        document.querySelectorAll('.tab-btn')[0].classList.add('active');
-        document.getElementById('tab-single').classList.add('active');
-      } else if (tabId === 'timetable') {
-        document.querySelectorAll('.tab-btn')[1].classList.add('active');
-        document.getElementById('tab-timetable').classList.add('active');
-      } else if (tabId === 'event-image') {
-        document.querySelectorAll('.tab-btn')[2].classList.add('active');
-        document.getElementById('tab-event-image').classList.add('active');
+      const idxMap = { 'single': 0, 'timetable': 1, 'event-image': 2 };
+      const idx = idxMap[tabId];
+      if (idx !== undefined && tabBtns[idx]) {
+        tabBtns[idx].classList.add('active');
+        if (tabBtns[idx].setAttribute) tabBtns[idx].setAttribute('aria-selected', 'true');
+        document.getElementById(`tab-${tabId}`).classList.add('active');
       }
     }
 
@@ -840,13 +1304,13 @@
           : '';
 
         tr.innerHTML = `
-          <td><strong>${escapeHtml(evt.title)}</strong>${recBadgeHtml}${skippedHtml}<br><span style="font-size: 11px; color: var(--text-muted);">${escapeHtml(evt.notes || '')}</span></td>
+          <td><strong>${escapeHtml(evt.title)}</strong>${recBadgeHtml}${skippedHtml}${evt.notes ? `<br><span class="row-notes">${escapeHtml(evt.notes)}</span>` : ''}</td>
           <td>${escapeHtml(formattedDate)}</td>
-          <td>${escapeHtml(evt.location || 'N/A')}</td>
+          <td>${escapeHtml(evt.location || '—')}</td>
           <td>
-            <div style="display: flex; flex-direction: column; gap: 6px; align-items: stretch;">
-              <a href="${escapeHtml(gCalUrl)}" target="_blank" rel="noopener noreferrer" class="tab-btn" style="text-align: center; background: var(--accent-success); color: #fff; padding: 6px 12px; font-size: 11px; border-radius: 8px; text-decoration: none; display: inline-block; margin-top: 0; box-shadow: 0 0 8px rgba(13, 148, 136, 0.2);">Add to Google</a>
-              <button class="delete-btn" data-uid="${escapeHtml(evt.uid)}" style="margin-top: 0; width: 100%;">Delete</button>
+            <div class="row-actions">
+              <a href="${escapeHtml(gCalUrl)}" target="_blank" rel="noopener noreferrer" class="gcal-btn">Add to Google</a>
+              <button class="delete-btn" data-uid="${escapeHtml(evt.uid)}" style="width: 100%;">Delete</button>
             </div>
           </td>
         `;
@@ -1085,6 +1549,23 @@
       eventInput.focus();
     });
 
+    // Example chips & Cmd/Ctrl+Enter shortcut
+    document.querySelectorAll('.example-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        if (chip.dataset && chip.dataset.prompt) {
+          eventInput.value = chip.dataset.prompt;
+          eventInput.focus();
+        }
+      });
+    });
+
+    eventInput.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !submitBtn.disabled) {
+        e.preventDefault();
+        submitBtn.click();
+      }
+    });
+
     submitBtn.addEventListener('click', async () => {
       const text = eventInput.value.trim();
       if (!text) return;
@@ -1175,14 +1656,14 @@
 
             const gCalUrl = generateGoogleCalendarUrl(newEvent);
             const recSummary = formatRecurrenceSummary(newEvent);
-            const recLine = recSummary ? `- <span style="color: var(--text-muted);">Recurrence:</span> 🔁 ${escapeHtml(recSummary)}<br>` : '';
+            const recLine = recSummary ? `• <span class="status-muted">Recurrence:</span> 🔁 ${escapeHtml(recSummary)}<br>` : '';
             const exdateWarning = (newEvent.skipped_dates && newEvent.skipped_dates.length > 0)
-              ? `- <span style="color: #fde68a;">Skipped dates (${escapeHtml(newEvent.skipped_dates.join(', '))}) are preserved in the .ics file (Google Calendar web link ignores exclusions).</span><br>`
+              ? `• <span class="status-warning">Skipped dates (${escapeHtml(newEvent.skipped_dates.join(', '))}) are preserved in the .ics file (Google Calendar web link ignores exclusions).</span><br>`
               : '';
-            successHTML += `📅 <strong>Event Created:</strong> "${escapeHtml(args.title)}"!<br>` +
+            successHTML += `<strong>Event Created:</strong> "${escapeHtml(args.title)}"<br>` +
               recLine +
-              `- <span style="color: var(--text-muted);">Apple Calendar:</span> Tap the downloaded .ics file.<br>` +
-              `- <span style="color: var(--text-muted);">Google Calendar:</span> <a href="${escapeHtml(gCalUrl)}" target="_blank" rel="noopener noreferrer" style="color: var(--accent); text-decoration: underline; font-weight: 600;">Add to Google Calendar</a><br>` +
+              `• <span class="status-muted">Apple Calendar:</span> Tap the downloaded .ics file.<br>` +
+              `• <span class="status-muted">Google Calendar:</span> <a href="${escapeHtml(gCalUrl)}" target="_blank" rel="noopener noreferrer" class="status-link">Add to Google Calendar</a><br>` +
               exdateWarning + '<br>';
           } else if (action === 'update_event') {
             const currentEvents = getStoredEvents();
@@ -1200,14 +1681,14 @@
 
             const gCalUrl = generateGoogleCalendarUrl(updatedEvent);
             const recSummary = formatRecurrenceSummary(updatedEvent);
-            const recLine = recSummary ? `- <span style="color: var(--text-muted);">Recurrence:</span> 🔁 ${escapeHtml(recSummary)}<br>` : '';
+            const recLine = recSummary ? `• <span class="status-muted">Recurrence:</span> 🔁 ${escapeHtml(recSummary)}<br>` : '';
             const exdateWarning = (updatedEvent.skipped_dates && updatedEvent.skipped_dates.length > 0)
-              ? `- <span style="color: #fde68a;">Skipped dates: ${escapeHtml(updatedEvent.skipped_dates.join(', '))} (import the updated .ics to apply in place).</span><br>`
+              ? `• <span class="status-warning">Skipped dates: ${escapeHtml(updatedEvent.skipped_dates.join(', '))} (import the updated .ics to apply in place).</span><br>`
               : '';
-            successHTML += `✏️ <strong>Event Updated:</strong> "${escapeHtml(updatedEvent.title)}" (rev ${updatedEvent.sequence})!<br>` +
+            successHTML += `<strong>Event Updated:</strong> "${escapeHtml(updatedEvent.title)}" (rev ${updatedEvent.sequence})<br>` +
               recLine +
-              `- <span style="color: var(--text-muted);">Apple / Google Calendar:</span> Import the downloaded .ics file to update the existing event in place.<br>` +
-              `- <span style="color: var(--text-muted);">Google Calendar Link:</span> <a href="${escapeHtml(gCalUrl)}" target="_blank" rel="noopener noreferrer" style="color: var(--accent); text-decoration: underline; font-weight: 600;">Open in Google Calendar</a><br>` +
+              `• <span class="status-muted">Apple / Google Calendar:</span> Import the downloaded .ics file to update the existing event in place.<br>` +
+              `• <span class="status-muted">Google Calendar Link:</span> <a href="${escapeHtml(gCalUrl)}" target="_blank" rel="noopener noreferrer" class="status-link">Open in Google Calendar</a><br>` +
               exdateWarning + '<br>';
           } else if (action === 'create_alarm') {
             successHTML += `⏰ <strong>Alarm Queued:</strong> set for <strong>${escapeHtml(args.time)}</strong> (Label: "${escapeHtml(args.label)}"). This will sync to your phone's Clock automatically when you close the app.<br><br>`;
@@ -1297,8 +1778,12 @@
         base64Image = e.target.result;
         imagePreview.src = base64Image;
         imagePreview.style.display = 'block';
-        uploadZone.querySelector('.upload-icon').style.display = 'none';
-        uploadZone.querySelector('p').style.display = 'none';
+        const iconEl = uploadZone.querySelector('.upload-icon');
+        const pEl = uploadZone.querySelector('p');
+        const hintEl = uploadZone.querySelector('.upload-subhint');
+        if (iconEl) iconEl.style.display = 'none';
+        if (pEl) pEl.style.display = 'none';
+        if (hintEl) hintEl.style.display = 'none';
       };
       reader.readAsDataURL(file);
     }
@@ -1624,6 +2109,12 @@
         eventImageBase64 = e.target.result;
         eventImagePreview.src = eventImageBase64;
         eventImagePreview.style.display = 'block';
+        const iconEl = eventUploadZone.querySelector('.upload-icon');
+        const pEl = eventUploadZone.querySelector('p');
+        const hintEl = eventUploadZone.querySelector('.upload-subhint');
+        if (iconEl) iconEl.style.display = 'none';
+        if (pEl) pEl.style.display = 'none';
+        if (hintEl) hintEl.style.display = 'none';
       };
       reader.readAsDataURL(file);
     }
@@ -1763,65 +2254,6 @@
       navigator.clipboard.writeText(jsonStr);
       alert('All event actions JSON copied to clipboard!');
     });
-
-    // Snowfall Animation
-    (function() {
-      const canvas = document.getElementById('snowCanvas');
-      const ctx = canvas.getContext('2d');
-      let width = canvas.width = window.innerWidth;
-      let height = canvas.height = window.innerHeight;
-
-      window.addEventListener('resize', () => {
-        width = canvas.width = window.innerWidth;
-        height = canvas.height = window.innerHeight;
-      });
-
-      const flakes = [];
-      const numFlakes = 50;
-
-      for (let i = 0; i < numFlakes; i++) {
-        flakes.push({
-          x: Math.random() * width,
-          y: Math.random() * height,
-          r: Math.random() * 2 + 1,
-          d: Math.random() * numFlakes,
-          speed: Math.random() * 1 + 0.5
-        });
-      }
-
-      function draw() {
-        ctx.clearRect(0, 0, width, height);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
-        ctx.beginPath();
-        for (let i = 0; i < numFlakes; i++) {
-          const f = flakes[i];
-          ctx.moveTo(f.x, f.y);
-          ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2, true);
-        }
-        ctx.fill();
-        update();
-      }
-
-      let angle = 0;
-      function update() {
-        angle += 0.01;
-        for (let i = 0; i < numFlakes; i++) {
-          const f = flakes[i];
-          f.y += f.speed;
-          f.x += Math.sin(angle + f.d) * 0.5;
-
-          if (f.y > height) {
-            flakes[i] = { x: Math.random() * width, y: 0, r: f.r, d: f.d, speed: f.speed };
-          }
-        }
-      }
-
-      function animLoop() {
-        draw();
-        requestAnimationFrame(animLoop);
-      }
-      animLoop();
-    })();
   </script>
 </body>
 </html>
